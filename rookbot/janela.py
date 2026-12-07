@@ -93,8 +93,21 @@ class Janela:
         v.trace_add("write", mudou)
         return v
 
-    def _check(self, pai, d, k, texto=""):
-        return ttk.Checkbutton(pai, text=texto, variable=self._var(d, k, bool))
+    def _check(self, pai, d, k, texto="", modulo=None):
+        v = self._var(d, k, bool)
+        if modulo:
+            self._vm[modulo] = v
+        return ttk.Checkbutton(pai, text=texto, variable=v)
+
+    def _cabecalho(self, pai, modulo, texto, linha=0):
+        """Linha do topo de cada aba: liga/desliga + atalho do teclado."""
+        sec, chave = config.MODULOS[modulo]
+        f = tk.Frame(pai, bg=CARTAO)
+        f.grid(row=linha, column=0, columnspan=6, sticky="we", padx=4, pady=(6, 2))
+        self._check(f, self.m.cfg[sec], chave, texto, modulo).pack(side="left")
+        self._lbl(f, "  Atalho:").pack(side="left")
+        self._escolha(f, self.m.cfg["atalhos"], modulo, win.ATALHOS, 9).pack(side="left")
+        return f
 
     def _numero(self, pai, d, k, largura=5):
         return ttk.Spinbox(pai, from_=0, to=100000, width=largura, textvariable=self._var(d, k, int))
@@ -110,6 +123,7 @@ class Janela:
 
     # ------------------------------------------------------------- abas ---
     def _montar(self):
+        self._vm = {}
         for f in self.aba.values():
             for w in f.winfo_children():
                 w.destroy()
@@ -118,10 +132,8 @@ class Janela:
 
         # Cura
         f = self.aba["Cura"]
-        self._lbl(f, "Usa a tecla quando a barra ficar abaixo da %.\n"
-                     "Coloque a potion/magia na barra de ações do jogo nessa tecla.",
-                  foreground=APAGADO, wraplength=300).grid(row=0, column=0, columnspan=6, sticky="w", padx=4, pady=4)
-        for c, t in enumerate(("", "Barra", "Abaixo %", "Tecla", "Espera ms")):
+        self._cabecalho(f, "cura", "Cura ligada")
+        for c, t in enumerate(("", "Barra", "Abaixo %", "Tecla do pote", "Espera ms")):
             self._lbl(f, t, foreground=APAGADO).grid(row=1, column=c, sticky="w", padx=2)
         for i, r in enumerate(cfg["cura"]):
             self._check(f, r, "ativo").grid(row=2 + i, column=0)
@@ -129,11 +141,16 @@ class Janela:
             self._numero(f, r, "abaixo", 4).grid(row=2 + i, column=2, padx=2)
             self._escolha(f, r, "tecla", teclas, 8).grid(row=2 + i, column=3, padx=2)
             self._numero(f, r, "espera_ms", 5).grid(row=2 + i, column=4, padx=2)
+        self._lbl(f, "Quando a barra fica abaixo da %, o bot usa o pote sozinho.\n"
+                     "Tecla do pote = a tecla onde o pote está na barra de ações do jogo "
+                     "(é por ela que o bot usa o pote).\n"
+                     "Atalho = tecla para ligar/desligar a cura. Use uma que o jogo não use.",
+                  foreground=APAGADO, wraplength=310).grid(row=8, column=0, columnspan=6, sticky="w", padx=4, pady=6)
 
         # Comida
         f = self.aba["Comida"]
         c = cfg["comida"]
-        self._check(f, c, "ativo", "Comer automaticamente").grid(row=0, column=0, columnspan=3, sticky="w", padx=4, pady=6)
+        self._cabecalho(f, "comida", "Comer sozinho")
         self._lbl(f, "Tecla da comida:").grid(row=1, column=0, sticky="w", padx=4)
         self._escolha(f, c, "tecla", teclas, 8).grid(row=1, column=1, sticky="w")
         self._lbl(f, "A cada (minutos):").grid(row=2, column=0, sticky="w", padx=4, pady=4)
@@ -144,8 +161,7 @@ class Janela:
 
         # Magias
         f = self.aba["Magias"]
-        self._lbl(f, "Treino / runas: solta a magia quando a mana passar do valor.",
-                  foreground=APAGADO, wraplength=300).grid(row=0, column=0, columnspan=4, sticky="w", padx=4, pady=4)
+        self._cabecalho(f, "magias", "Magias ligadas")
         linha = 1
         for i, m in enumerate(cfg["magias"]):
             self._check(f, m, "ativo", f"Magia {i + 1}").grid(row=linha, column=0, sticky="w", padx=4, pady=(6, 0))
@@ -173,24 +189,53 @@ class Janela:
         # Ataque
         f = self.aba["Ataque"]
         a = cfg["ataque"]
-        self._check(f, a, "ativo", "Atacar monstros da Battle List").grid(row=0, column=0, columnspan=3, sticky="w", padx=4, pady=(6, 0))
-        self._check(f, a, "runa_ativa", "Usar runa no alvo:").grid(row=1, column=0, sticky="w", padx=4)
-        self._escolha(f, a, "tecla_runa", teclas, 8).grid(row=1, column=1, sticky="w")
-        self._numero(f, a, "runa_ms", 5).grid(row=1, column=2, sticky="w", padx=2)
-        self._check(f, a, "clicar_atras", "Clicar com o jogo atrás de outra janela").grid(row=2, column=0, columnspan=3, sticky="w", padx=4)
-        self._lbl(f, "Monstros que o bot já viu (marque Ignorar para não atacar):",
-                  foreground=APAGADO, wraplength=300).grid(row=3, column=0, columnspan=3, sticky="w", padx=4, pady=(6, 2))
-        self.lista_monstros = tk.Frame(f, bg=CARTAO)
-        self.lista_monstros.grid(row=4, column=0, columnspan=3, sticky="we", padx=4)
+        self._cabecalho(f, "ataque", "Atacar", 0)
+        op = tk.Frame(f, bg=CARTAO)
+        op.grid(row=1, column=0, columnspan=6, sticky="w", padx=4)
+        self._lbl(op, "Prioridade:").grid(row=0, column=0, sticky="w")
+        self._escolha(op, a, "prioridade", ["Primeiro da lista", "Menor vida"], 15).grid(row=0, column=1, sticky="w", pady=1)
+        self._lbl(op, "Atacar:").grid(row=1, column=0, sticky="w")
+        self._escolha(op, a, "quem", ["Todos menos os ignorados", "Só os da lista"], 22).grid(row=1, column=1, sticky="w", pady=1)
+        self._check(op, a, "clicar_atras", "Clicar com o jogo atrás de outra janela").grid(row=2, column=0, columnspan=2, sticky="w")
+        rn = self._cabecalho(f, "runa", "Runa no alvo", 2)
+        rn2 = tk.Frame(f, bg=CARTAO)
+        rn2.grid(row=3, column=0, columnspan=6, sticky="w", padx=4)
+        self._lbl(rn2, "Tecla da runa:").pack(side="left")
+        self._escolha(rn2, a, "tecla_runa", teclas, 8).pack(side="left", padx=2)
+        self._lbl(rn2, " a cada ms:").pack(side="left")
+        self._numero(rn2, a, "runa_ms", 5).pack(side="left", padx=2)
+        ad = tk.Frame(f, bg=CARTAO)
+        ad.grid(row=4, column=0, columnspan=6, sticky="w", padx=4, pady=(8, 2))
+        self._lbl(ad, "Criatura:").pack(side="left")
+        self._novo_nome = tk.StringVar()
+        en = ttk.Entry(ad, width=14, textvariable=self._novo_nome)
+        en.pack(side="left", padx=2)
+        en.bind("<Return>", lambda e: self._adicionar(False))
+        ttk.Button(ad, text="Atacar", command=lambda: self._adicionar(False)).pack(side="left", padx=1)
+        ttk.Button(ad, text="Ignorar", command=lambda: self._adicionar(True)).pack(side="left", padx=1)
+        caixa = tk.Frame(f, bg=CARTAO)
+        caixa.grid(row=5, column=0, columnspan=6, sticky="we", padx=4)
+        cv = tk.Canvas(caixa, bg=CARTAO, highlightthickness=0, width=330, height=150)
+        sb = ttk.Scrollbar(caixa, orient="vertical", command=cv.yview)
+        cv.configure(yscrollcommand=sb.set)
+        cv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.lista_monstros = tk.Frame(cv, bg=CARTAO)
+        cv.create_window((0, 0), window=self.lista_monstros, anchor="nw")
+        self.lista_monstros.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
+        cv.bind("<Enter>", lambda e: cv.bind_all("<MouseWheel>", lambda ev: cv.yview_scroll(-ev.delta // 120, "units")))
+        cv.bind("<Leave>", lambda e: cv.unbind_all("<MouseWheel>"))
         self._desenhar_monstros()
-        self._lbl(f, "Na runa: coloque a runa na barra de ações com 'usar no alvo'.",
-                  foreground=APAGADO, wraplength=300).grid(row=5, column=0, columnspan=3, sticky="w", padx=4, pady=6)
+        self._lbl(f, "Digite o nome igual ao do jogo, ou espere o bot ver o monstro e marque na lista. "
+                     "Runa: coloque na barra de ações com 'usar no alvo'; o bot usa a cada X ms "
+                     "enquanto você ataca algo.",
+                  foreground=APAGADO, wraplength=310).grid(row=6, column=0, columnspan=6, sticky="w", padx=4, pady=6)
 
         # Ajustes
         f = self.aba["Ajustes"]
         g = cfg["geral"]
-        self._lbl(f, "Tecla liga/desliga:").grid(row=0, column=0, sticky="w", padx=4, pady=6)
-        self._escolha(f, g, "tecla_liga", teclas, 10).grid(row=0, column=1, sticky="w")
+        self._lbl(f, "Atalho liga/desliga tudo:").grid(row=0, column=0, sticky="w", padx=4, pady=6)
+        self._escolha(f, cfg["atalhos"], "geral", win.ATALHOS, 10).grid(row=0, column=1, sticky="w")
         self._check(f, g, "alarme", "Alarme do !check (mensagem laranja no chat)").grid(row=1, column=0, columnspan=2, sticky="w", padx=4)
         ttk.Button(f, text="Testar som", command=lambda: win.bip(1800, 300)).grid(row=2, column=0, sticky="w", padx=4, pady=4)
         ttk.Button(f, text="Ajustar posições", command=self._posicoes).grid(row=3, column=0, sticky="w", padx=4, pady=4)
@@ -212,15 +257,30 @@ class Janela:
         for i, mon in enumerate(monstros):
             linha = tk.Frame(f, bg=CARTAO)
             linha.pack(fill="x", pady=1)
-            mk = config.texto_para_mascara(mon["mascara"])
-            img = Image.fromarray((mk * 255).astype("uint8"))
-            img = img.resize((img.width * 2, img.height * 2), Image.NEAREST)
-            foto = ImageTk.PhotoImage(img)
-            self._fotos.append(foto)
-            tk.Label(linha, image=foto, bg="#000000", width=130, anchor="w").pack(side="left")
+            mk = config.texto_para_mascara(mon.get("mascara"))
+            if mk is not None:
+                img = Image.fromarray((mk * 255).astype("uint8"))
+                img = img.resize((img.width * 2, img.height * 2), Image.NEAREST)
+                foto = ImageTk.PhotoImage(img)
+                self._fotos.append(foto)
+                tk.Label(linha, image=foto, bg="#000000", width=130, anchor="w").pack(side="left")
+            else:
+                tk.Label(linha, text="(ainda não visto)", bg="#000000", fg=APAGADO, width=18,
+                         anchor="w").pack(side="left")
             ttk.Entry(linha, width=10, textvariable=self._var(mon, "nome")).pack(side="left", padx=3)
             self._check(linha, mon, "ignorar", "Ignorar").pack(side="left")
             ttk.Button(linha, text="x", width=2, command=lambda i=i: self._apagar_monstro(i)).pack(side="left", padx=2)
+
+    def _adicionar(self, ignorar):
+        nome = self._novo_nome.get().strip()
+        if not nome:
+            return
+        with self.m.trava:
+            self.m.cfg["ataque"]["monstros"].append({"nome": nome, "ignorar": ignorar, "mascara": []})
+            self.m._mascaras.append(None)
+        self._novo_nome.set("")
+        self.m.salvar()
+        self._desenhar_monstros()
 
     def _apagar_monstro(self, i):
         with self.m.trava:
@@ -280,13 +340,22 @@ class Janela:
         if st.get("vida") is not None:
             partes.append(f"Vida {st['vida']:.0f}%  Mana {st['mana']:.0f}%  Battle {st['battle']}")
         partes.append(st.get("msg", ""))
-        if st.get("aviso"):
-            partes.append(st["aviso"])
-        self.lb_status.config(text=" · ".join(p for p in partes if p))
         if self.m.alarme:
             self.alarme.pack(fill="x", padx=6, pady=2, after=self.lb_status)
         else:
             self.alarme.pack_forget()
+        while not self.m.pedidos.empty():
+            mod = self.m.pedidos.get()
+            v = self._vm.get(mod)
+            if v is not None:
+                v.set(not v.get())
+                win.bip(1500 if v.get() else 700, 90)
+        mods = " ".join(("✓" if self.m.modulo_ligado(k) else "✗") + n
+                        for k, n in config.NOMES_MODULOS.items())
+        texto = " · ".join(p for p in partes if p) + "\n" + mods
+        if st.get("aviso"):
+            texto += "\n" + st["aviso"]
+        self.lb_status.config(text=texto)
         if self.m.novidades:
             self.m.novidades = False
             self._desenhar_monstros()

@@ -240,10 +240,31 @@ def _frente(hwnd):
     time.sleep(0.03)
 
 
-def apertada(nome):
-    """True se a tecla foi apertada (em qualquer janela) desde a última consulta."""
-    vk = TECLAS.get(nome)
-    return bool(vk) and bool(user32.GetAsyncKeyState(vk) & 0x0001)
+# Atalhos do bot (liga/desliga). Funcionam em qualquer janela.
+_BASE_ATALHO = dict(TECLAS)
+_BASE_ATALHO.update({f"Num {i}": 0x60 + i for i in range(10)})
+ATALHOS = ["Nenhum"] + [f"F{i}" for i in range(1, 13)] + [f"Shift+F{i}" for i in range(1, 13)] + \
+          [f"Ctrl+F{i}" for i in range(1, 13)] + \
+          ["Insert", "Delete", "Home", "End", "Page Up", "Page Down", "Pause", "Scroll Lock"] + \
+          [f"Num {i}" for i in range(10)]
+VK_SHIFT, VK_CONTROL = 0x10, 0x11
+
+
+def _baixo(vk):
+    return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+
+
+def atalho_baixo(nome):
+    """True enquanto o atalho (ex.: 'Ctrl+F3') está pressionado."""
+    if not nome or nome == "Nenhum":
+        return False
+    partes = nome.split("+")
+    vk = _BASE_ATALHO.get(partes[-1])
+    if not vk:
+        return False
+    shift = "Shift" in partes[:-1]
+    ctrl = "Ctrl" in partes[:-1]
+    return _baixo(vk) and _baixo(VK_SHIFT) == shift and _baixo(VK_CONTROL) == ctrl
 
 
 def bip(freq=1200, ms=200):

@@ -1,10 +1,11 @@
 """O laço do bot: olha a tela umas 8 vezes por segundo e decide o que apertar."""
 
 import os
+import queue
 import threading
 import time
 
-from . import config, vision, win
+from . import config, texto, vision, win
 
 PERIODO = 0.12
 
@@ -24,15 +25,17 @@ class Motor:
         self._laranja_antes = None
         self._mascaras = []           # cache das máscaras dos monstros conhecidos
         self._clique = None           # (hora, assinatura da battle no clique)
+        self._fonte, self._fonte_pares = None, -1
         self._aviso_ataque = ""
         self.novidades = False        # a lista de monstros mudou (para a janela redesenhar)
+        self.pedidos = queue.Queue()  # atalhos apertados: a janela liga/desliga o módulo
 
     # --------------------------------------------------------- controle ---
     def escolher(self, hwnd, personagem):
         with self.trava:
             self.hwnd, self.personagem = hwnd, personagem
             self.cfg = config.carregar(personagem)
-            self._mascaras = [config.texto_para_mascara(m["mascara"])
+            self._mascaras = [config.texto_para_mascara(m.get("mascara"))
                               for m in self.cfg["ataque"]["monstros"]]
             self._laranja_antes = None
             self._t.clear()
@@ -69,14 +72,24 @@ class Motor:
 
     # ----------------------------------------------------------- linhas ---
     def _teclas(self):
-        win.apertada(self.cfg["geral"]["tecla_liga"])  # zera o "apertou desde a última vez"
+        antes = {}
         while not self.parar:
-            if win.apertada(self.cfg["geral"]["tecla_liga"]):
-                if self.alarme:
-                    self.ja_respondi()
-                else:
-                    self.alternar()
+            for mod, nome in list(self.cfg["atalhos"].items()):
+                baixo = win.atalho_baixo(nome)
+                if baixo and not antes.get(mod):
+                    if mod == "geral":
+                        if self.alarme:
+                            self.ja_respondi()
+                        else:
+                            self.alternar()
+                    else:
+                        self.pedidos.put(mod)
+                antes[mod] = baixo
             time.sleep(0.03)
+
+    def modulo_ligado(self, mod):
+        sec, chave = config.MODULOS[mod]
+        return bool(self.cfg[sec][chave])
 
     def _som(self):
         while not self.parar:
@@ -138,7 +151,7 @@ class Motor:
 
         # ---- cura (continua mesmo com o alarme tocando, para não morrer)
         for tipo, valor in (("Vida", vida), ("Mana", mana)):
-            if valor is None:
+            if valor is None or not cfg["modulos"]["cura"]:
                 continue
             regras = [(i, r) for i, r in enumerate(cfg["cura"]) if r["ativo"] and r["tipo"] == tipo]
             for i, r in sorted(regras, key=lambda x: x[1]["abaixo"]):
@@ -156,7 +169,7 @@ class Motor:
 
         # ---- magias / runas (treino)
         for i, m in enumerate(cfg["magias"]):
-            if not m["ativo"] or mana is None:
+            if not cfg["modulos"]["magias"] or not m["ativo"] or mana is None:
                 continue
             atual = mana if m["unidade"] == "%" else mana * m["mana_max"] / 100.0
             if atual >= m["mana_acima"] and self._pronto(f"magia{i}", m["espera_s"]):
@@ -176,15 +189,38 @@ class Motor:
         if sig is None:
             return None
         for i, m in enumerate(self._mascaras):
-            if vision.parecido(sig, m) >= 0.85:
+            if m is not None and vision.parecido(sig, m) >= 0.85:
                 return i
+        monstros = self.cfg["ataque"]["monstros"]
+        # nomes digitados que o bot ainda não viu na tela
+        digitados = {m["nome"].strip(): i for i, m in enumerate(monstros)
+                     if self._mascaras[i] is None and m["nome"].strip()}
+        # nomes que o bot já viu e sabe escrever ensinam qual é a fonte do jogo
+        pares = [(m["nome"].strip(), self._mascaras[i]) for i, m in enumerate(monstros)
+                 if m["nome"].strip() and self._mascaras[i] is not None]
+        if len(pares) != self._fonte_pares:
+            self._fonte_pares = len(pares)
+            self._fonte = texto.calibrar(pares)
+        # Os outros nomes conhecidos entram na disputa: se a tela parece mais com
+        # um deles, não é o nome digitado.
+        conhecidos = [n for n, _ in pares if n not in digitados]
+        nome, _ = texto.melhor_nome(sig, list(digitados) + conhecidos, self._fonte)
+        if nome not in digitados:
+            nome = None
         with self.trava:
-            self.cfg["ataque"]["monstros"].append(
-                {"nome": "", "ignorar": False, "mascara": config.mascara_para_texto(sig)})
-            self._mascaras.append(sig)
+            if nome:
+                i = digitados[nome]
+                monstros[i]["mascara"] = config.mascara_para_texto(sig)
+                self._mascaras[i] = sig
+            else:
+                so_lista = self.cfg["ataque"]["quem"] != "Todos menos os ignorados"
+                monstros.append({"nome": "", "ignorar": so_lista,
+                                 "mascara": config.mascara_para_texto(sig)})
+                self._mascaras.append(sig)
+                i = len(monstros) - 1
         self.novidades = True
         self.salvar()
-        return len(self._mascaras) - 1
+        return i
 
     def _ataque(self, hwnd, img, battle, a):
         monstros = a["monstros"]
@@ -214,9 +250,11 @@ class Motor:
                 return
             self._clique = None
 
-        for e, i in zip(battle, ids):
-            if i is None or i >= len(monstros) or monstros[i]["ignorar"]:
-                continue
+        alvos = [e for e, i in zip(battle, ids)
+                 if i is not None and i < len(monstros) and not monstros[i]["ignorar"]]
+        if a["prioridade"] == "Menor vida":
+            alvos.sort(key=lambda e: e["vida"])  # sort estável: empate fica na ordem da lista
+        for e in alvos:
             x, y = e["clique"]
             win.clique(hwnd, x, y, trazer_para_frente=not a["clicar_atras"])
             self._clique = (agora, assinatura)

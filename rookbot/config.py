@@ -19,7 +19,10 @@ PADRAO = {
         "battle": [1567, 312, 1737, 505],
         "chat": [357, 900, 1547, 984],
     },
-    "geral": {"tecla_liga": "Pause", "alarme": True},
+    "geral": {"alarme": True},
+    "atalhos": {"geral": "Pause", "cura": "Nenhum", "comida": "Nenhum", "magias": "Nenhum",
+                "ataque": "Nenhum", "runa": "Nenhum"},
+    "modulos": {"cura": False, "magias": False},
     "cura": [
         {"ativo": False, "tipo": "Vida", "abaixo": 60, "tecla": "F1", "espera_ms": 1000},
         {"ativo": False, "tipo": "Vida", "abaixo": 40, "tecla": "F2", "espera_ms": 1000},
@@ -34,7 +37,8 @@ PADRAO = {
          "mana_acima": 90, "unidade": "%", "mana_max": 175, "espera_s": 2},
     ],
     "ataque": {"ativo": False, "runa_ativa": False, "tecla_runa": "F8", "runa_ms": 2000,
-               "clicar_atras": True, "monstros": []},
+               "clicar_atras": True, "prioridade": "Primeiro da lista",
+               "quem": "Todos menos os ignorados", "monstros": []},
 }
 
 
@@ -72,10 +76,23 @@ def salvar(personagem, cfg):
     os.replace(tmp, _arquivo(personagem))
 
 
+# Onde fica o liga/desliga de cada parte: (seção, chave)
+MODULOS = {
+    "cura": ("modulos", "cura"),
+    "comida": ("comida", "ativo"),
+    "magias": ("modulos", "magias"),
+    "ataque": ("ataque", "ativo"),
+    "runa": ("ataque", "runa_ativa"),
+}
+NOMES_MODULOS = {"cura": "Cura", "comida": "Comida", "magias": "Magias", "ataque": "Ataque", "runa": "Runa"}
+
+
 def mascara_para_texto(m):
     return ["".join("1" if v else "0" for v in linha) for linha in m]
 
 
 def texto_para_mascara(linhas):
     import numpy as np
+    if not linhas:
+        return None
     return np.array([[c == "1" for c in l] for l in linhas], dtype=bool)

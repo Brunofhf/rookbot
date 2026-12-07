@@ -23,3 +23,6 @@ Actions (Releases) e peça o resultado.
 - Battle List: barrinha de vida com borda preta (5 px de altura) debaixo de cada nome; o monstro é
   reconhecido pela máscara do texto do nome (sem OCR). Quadrado vermelho do ataque ainda não visto num print.
 - Smoke test no Linux: python3.12 (tem tkinter) + xvfb-run, trocando `rookbot.win` por um stub.
+- v0.2: atalho liga/desliga por módulo (cura, comida, magias, ataque, runa; `config.MODULOS`), prioridade
+  (primeiro da lista / menor vida), "Só os da lista", nomes digitados (`texto.py`: desenha o nome com fontes do
+  Windows; sem calibrar exige nota ≥0.94 e folga; depois que um nome conhecido tem imagem, calibra a fonte).
