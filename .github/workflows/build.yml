@@ -17,6 +17,23 @@ jobs:
           python-version: "3.12"
       - name: Instalar
         run: pip install pyinstaller pillow
+      - name: Instalar numpy
+        run: pip install numpy
+      - name: Gerar Rookbot.exe
+        run: pyinstaller --onefile --windowed --name Rookbot --hidden-import PIL.ImageTk main.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rookbot
+          path: dist/Rookbot.exe
+      - name: Publicar Rookbot.exe (Releases)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete rookbot --yes --cleanup-tag || true
+          gh release create rookbot dist/Rookbot.exe --target "$GITHUB_SHA" \
+            --title "Rookbot (versão mais nova)" \
+            --notes "Baixe o Rookbot.exe e abra com o jogo aberto. Configurações ficam na pasta rookbot_dados, ao lado do .exe."
       - name: Gerar TesteRookbot.exe
         run: pyinstaller --onefile --console --name TesteRookbot teste/teste_janela.py
       - uses: actions/upload-artifact@v4

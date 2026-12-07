@@ -12,3 +12,14 @@ Actions (Releases) e peça o resultado.
   (formato CIP: bytes zero + `70 0A FA 80` + tamanho varint + cabeçalho LZMA-alone a partir de `5D 00 00`;
   bx*32 / by*32 = coordenada do canto). Base para o CaveBot achar a posição.
 - Ordem: 1) heal/mana/eat/ataque com ignorados/alarme do check; 2) maker; 3) CaveBot com gravador.
+
+## Código
+- `main.py` → `rookbot/janela.py` (tkinter, sempre por cima), `rookbot/motor.py` (laço ~8x/s),
+  `rookbot/vision.py` (numpy, testável no Linux), `rookbot/win.py` (Win32: PrintWindow, PostMessage).
+- Teste de janela (7/12/2026): PostMessage de tecla funciona com o jogo atrás; PrintWindow funciona;
+  clique por PostMessage ainda não confirmado (o teste marcou o ponto fora do jogo).
+- Posições padrão medidas no layout do Pondox (área interna 1920x1009): ver `config.PADRAO`.
+  Barra de mana enche da direita para a esquerda; a porcentagem conta colunas coloridas.
+- Battle List: barrinha de vida com borda preta (5 px de altura) debaixo de cada nome; o monstro é
+  reconhecido pela máscara do texto do nome (sem OCR). Quadrado vermelho do ataque ainda não visto num print.
+- Smoke test no Linux: python3.12 (tem tkinter) + xvfb-run, trocando `rookbot.win` por um stub.

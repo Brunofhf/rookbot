@@ -13,6 +13,13 @@ no jogo nem lê a memória**: ele olha a tela e manda teclas e cliques, como uma
 
 O bot **nunca responde o `!check` sozinho**: só pausa e toca um alarme.
 
-## Agora: programa de teste
+## Versão 1 (agora)
+Baixe `Rookbot.exe` em **Releases → Rookbot (versão mais nova)**. Janelinha por cima do jogo com:
+cura/mana por % (tecla), comida a cada X minutos, magias de treino/runas por mana,
+ataque na Battle List (aprende os monstros e você marca quais ignorar), runa no alvo,
+alarme do `!check` (texto laranja novo no chat). Liga/desliga pela tecla Pause.
+Configuração por personagem em `rookbot_dados/` ao lado do `.exe`.
+
+## Programa de teste
 Baixe `TesteRookbot.exe` em **Releases → Teste de janela** e siga as instruções da janela preta.
 Ele descobre se o jogo aceita teclas e cliques com outra janela na frente.
