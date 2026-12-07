@@ -1,0 +1,34 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  teste:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar
+        run: pip install pyinstaller pillow
+      - name: Gerar TesteRookbot.exe
+        run: pyinstaller --onefile --console --name TesteRookbot teste/teste_janela.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TesteRookbot
+          path: dist/TesteRookbot.exe
+      - name: Publicar na página de downloads (Releases)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete teste --yes --cleanup-tag || true
+          gh release create teste dist/TesteRookbot.exe --target "$GITHUB_SHA" --prerelease \
+            --title "Teste de janela" \
+            --notes "Programa de teste: descobre se o bot consegue mandar teclas e cliques para o jogo com outra janela na frente."
