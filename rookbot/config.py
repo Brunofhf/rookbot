@@ -20,6 +20,8 @@ REGIOES = {
     "battle": [1567, 312, 1737, 505],
     "chat": [357, 900, 1547, 984],
     "barra": [0, 600, 1919, 1008],
+    "minimapa": [1753, 5, 1859, 113],
+    "jogo": [450, 42, 1470, 790],
 }
 
 
@@ -33,8 +35,9 @@ PADRAO = {
     "regioes": REGIOES,
     "geral": {"alarme": True},
     "atalhos": {"bot": "Pause", "healing": "Nenhum", "food": "Nenhum", "spells": "Nenhum",
-                "runes": "Nenhum", "targeting": "Nenhum"},
-    "ligado": {"healing": False, "food": False, "spells": False, "runes": False, "targeting": False},
+                "runes": "Nenhum", "targeting": "Nenhum", "cavebot": "Nenhum"},
+    "ligado": {"healing": False, "food": False, "spells": False, "runes": False, "targeting": False,
+               "cavebot": False},
     "healing": [
         {"ativo": True, "cond": "HP", "op": "<=", "valor": 60,
          "acao": acao("item", "small health potion"), "espera_ms": 1000},
@@ -46,11 +49,13 @@ PADRAO = {
     ]},
     "runes": {"regras": [{"ativo": True, "acao": acao("item", "light magic missile rune"), "espera_ms": 2000}]},
     "targeting": {"todos": False, "prioridade": "First in list", "clicar_atras": True, "criaturas": []},
+    "cavebot": {"rota": [], "nome": "", "gravando": False, "distancia": 4, "corda": "Nenhum",
+                "parar_atacar": True},
 }
 
-MODULOS = ["healing", "food", "spells", "runes", "targeting"]
+MODULOS = ["healing", "food", "spells", "runes", "targeting", "cavebot"]
 NOMES_MODULOS = {"healing": "Healing", "food": "Food", "spells": "Spells", "runes": "Runes",
-                 "targeting": "Targeting"}
+                 "targeting": "Targeting", "cavebot": "CaveBot"}
 
 
 def _arquivo(personagem):
@@ -78,6 +83,7 @@ def carregar(personagem):
             cfg["regioes"] = _mesclar(cfg["regioes"], salvo.get("regioes", {}))
     except (OSError, ValueError):
         pass
+    cfg["cavebot"]["gravando"] = False  # nunca começa gravando
     return cfg
 
 

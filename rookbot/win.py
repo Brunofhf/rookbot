@@ -15,7 +15,8 @@ gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
 
 WM_KEYDOWN, WM_KEYUP, WM_CHAR = 0x0100, 0x0101, 0x0102
 WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP = 0x0200, 0x0201, 0x0202
-MK_LBUTTON = 0x0001
+MK_LBUTTON, MK_RBUTTON = 0x0001, 0x0002
+WM_RBUTTONDOWN, WM_RBUTTONUP = 0x0204, 0x0205
 PW_RENDERFULLCONTENT = 0x00000002
 INPUT_KEYBOARD = 1
 KEYEVENTF_KEYUP = 0x0002
@@ -206,26 +207,63 @@ def escrever(hwnd, texto):
     user32.PostMessageW(hwnd, WM_KEYUP, VK_RETURN, _lp_tecla(VK_RETURN, True))
 
 
-def clique(hwnd, x, y, trazer_para_frente=False):
-    """Clique esquerdo em (x, y) dentro da janela."""
+def clique(hwnd, x, y, trazer_para_frente=False, direito=False):
+    """Clique (esquerdo ou direito) em (x, y) dentro da janela."""
     if trazer_para_frente and not na_frente(hwnd):
         antes = user32.GetForegroundWindow()
         _frente(hwnd)
-        _post_clique(hwnd, x, y)
+        _post_clique(hwnd, x, y, direito)
         time.sleep(0.08)
         _frente(antes)
         return True
-    return _post_clique(hwnd, x, y)
+    return _post_clique(hwnd, x, y, direito)
 
 
-def _post_clique(hwnd, x, y):
+def _post_clique(hwnd, x, y, direito=False):
     lp = ((int(y) & 0xFFFF) << 16) | (int(x) & 0xFFFF)
+    desce, sobe, mk = (WM_RBUTTONDOWN, WM_RBUTTONUP, MK_RBUTTON) if direito else \
+        (WM_LBUTTONDOWN, WM_LBUTTONUP, MK_LBUTTON)
     ok = user32.PostMessageW(hwnd, WM_MOUSEMOVE, 0, lp)
     time.sleep(0.02)
-    ok &= user32.PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lp)
+    ok &= user32.PostMessageW(hwnd, desce, mk, lp)
     time.sleep(0.05)
-    ok &= user32.PostMessageW(hwnd, WM_LBUTTONUP, 0, lp)
+    ok &= user32.PostMessageW(hwnd, sobe, 0, lp)
     return bool(ok)
+
+
+def mouse_baixo(direito=False):
+    """True enquanto o botão do mouse está apertado (em qualquer janela)."""
+    return _baixo(0x02 if direito else 0x01)
+
+
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+kernel32.OpenProcess.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
+kernel32.OpenProcess.restype = wt.HANDLE
+kernel32.QueryFullProcessImageNameW.argtypes = [wt.HANDLE, wt.DWORD, wt.LPWSTR, ctypes.POINTER(wt.DWORD)]
+kernel32.CloseHandle.argtypes = [wt.HANDLE]
+
+
+def pasta_cliente(hwnd):
+    """Pasta 'Client' do jogo (onde fica a pasta 'minimap'), a partir da janela."""
+    import os
+    pid = wt.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    h = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        n = wt.DWORD(1024)
+        if not kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+            return None
+        pasta = os.path.dirname(buf.value)          # ...\Client\bin
+        for p in (os.path.dirname(pasta), pasta):   # ...\Client
+            if os.path.isdir(os.path.join(p, "minimap")):
+                return p
+        return os.path.dirname(pasta)
+    finally:
+        kernel32.CloseHandle(h)
 
 
 def _frente(hwnd):

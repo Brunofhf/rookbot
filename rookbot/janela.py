@@ -224,6 +224,11 @@ class Janela:
                     upperbordercolor=borda, lowerbordercolor="#6a6a6a", indicatorsize=estilo.px(13))
         s.map("T.TCheckbutton", background=[("active", PEDRA)], foreground=[("active", "white")],
               indicatorbackground=[("active", "#2a2a2a")])
+        s.configure("Rec.TCheckbutton", background=PEDRA, foreground=TEXTO, font=F, indicatorbackground=escuro,
+                    indicatorforeground=VERMELHO, indicatorrelief="sunken", indicatormargin=(0, 0, 5, 0),
+                    upperbordercolor=borda, lowerbordercolor="#6a6a6a", indicatorsize=estilo.px(13))
+        s.map("Rec.TCheckbutton", background=[("active", PEDRA)], foreground=[("selected", "#ff7070"),
+                                                                            ("active", "white")])
         s.configure("Vertical.TScrollbar", background="#555555", troughcolor="#1b1b1b", arrowcolor=TEXTO,
                     bordercolor=borda, lightcolor="#727272", darkcolor="#333333", arrowsize=estilo.px(13),
                     gripcount=0)
@@ -309,6 +314,7 @@ class Janela:
     # ------------------------------------------------------------ seções ---
     def _mostrar(self, chave):
         self._secao = chave
+        self._encher_cave = None
         for c, b in self.bt_secao.items():
             b.selecionar(c == chave)
         for w in self.area.winfo_children():
@@ -467,13 +473,165 @@ class Janela:
         self._lista_regras(f, self.m.cfg["runes"]["regras"], "runes", 4)
 
     def _sec_cavebot(self, f):
+        from . import cavebot
+        cv = self.m.cfg["cavebot"]
+        self._rodape(f, "cavebot")
+
+        op = tk.Frame(f, bg=PEDRA)
+        op.pack(side="bottom", fill="x", pady=(6, 0))
+        rotulo(op, "Rope key:").pack(side="left")
+        SetKey(op, cv, "corda", self._salvar_depois).pack(side="left", padx=(4, 10))
+        self._check(op, cv, "parar_atacar", "Stop to kill").pack(side="left")
+
+        op2 = tk.Frame(f, bg=PEDRA)
+        op2.pack(side="bottom", fill="x", pady=(6, 0))
+        rotulo(op2, "Waypoint every").pack(side="left")
+        self._numero(op2, cv, "distancia", 3, 20).pack(side="left", padx=4)
+        rotulo(op2, "sqm").pack(side="left")
+
+        bar = tk.Frame(f, bg=PEDRA)
+        bar.pack(side="bottom", fill="x", pady=(4, 0))
+
+        # gravador + rota salva
+        topo = tk.Frame(f, bg=PEDRA)
+        topo.pack(fill="x", pady=(0, 4))
+        self._v_grava = tk.BooleanVar(value=cv["gravando"])
+
+        def gravar(*_):
+            cv["gravando"] = bool(self._v_grava.get())
+            self.m.cave._antes = None
+            win.bip(1500 if cv["gravando"] else 700, 90)
+
+        self._v_grava.trace_add("write", gravar)
+        ttk.Checkbutton(topo, text="Auto Recorder", variable=self._v_grava, style="Rec.TCheckbutton").pack(side="left")
+        self._lb_pos = rotulo(topo, "", APAGADO, F_PEQ)
+        self._lb_pos.pack(side="right")
+
+        lin = tk.Frame(f, bg=PEDRA)
+        lin.pack(fill="x", pady=(0, 4))
+        rotulo(lin, "Route:").pack(side="left")
+        nome = ttk.Combobox(lin, width=6, style="T.TCombobox", font=F, values=cavebot.rotas_salvas())
+        nome.set(cv.get("nome", ""))
+        nome.pack(side="left", padx=4, fill="x", expand=True)
+
         moldura = painel(f)
         moldura.pack(fill="both", expand=True)
         caixa = moldura.dentro
-        tk.Label(caixa, image=self._foto("map", 32), bg=LISTA).pack(pady=(40, 6))
-        rotulo(caixa, "CaveBot — em breve", TEXTO, F_TIT, bg=LISTA).pack()
-        rotulo(caixa, "Gravar a rota andando (Auto Recorder), escadas, corda\n"
-                      "e repetir o caminho. Vem na próxima etapa.", APAGADO, F_PEQ, bg=LISTA).pack(pady=6)
+        tv = ttk.Treeview(caixa, style="T.Treeview", columns=("pos",), show="tree headings", height=6,
+                          selectmode="browse")
+        tv.heading("#0", text="Waypoint", anchor="w")
+        tv.heading("pos", text="Position", anchor="w")
+        tv.column("#0", width=170, minwidth=80, stretch=True)
+        tv.column("pos", width=130, minwidth=80, stretch=False)
+        sb = ttk.Scrollbar(caixa, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        tv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        tv.tag_configure("atual", foreground=VERDE)
+        tv.tag_configure("andar", foreground="#e8c860")
+        corda = self._icone_pil("rope", 16)
+        from PIL import Image, ImageTk
+        lado = estilo.px(16)
+        self._foto_corda = ImageTk.PhotoImage(corda) if corda else ""
+        self._foto_vazia = ImageTk.PhotoImage(Image.new("RGBA", (lado, lado), (0, 0, 0, 0)))
+
+        def encher():
+            rota = cv["rota"]
+            tv.delete(*tv.get_children())
+            for k, wp in enumerate(rota):
+                tags = (("atual",) if k == self.m.cave.indice and self.m.modulo_ligado("cavebot") else ()) + \
+                       (("andar",) if wp["tipo"] != "walk" else ())
+                img = self._foto_corda if wp["tipo"] == "rope" and self._foto_corda else self._foto_vazia
+                tv.insert("", "end", iid=str(k), text=f" {k + 1:>3}  {cavebot.descrever(wp)}", image=img,
+                          values=(f"{wp['x']}, {wp['y']}, {wp['z']}",), tags=tags)
+            if rota and cv["gravando"]:
+                tv.see(str(len(rota) - 1))
+            self._cave_n = (len(rota), self.m.cave.indice)
+
+        self._encher_cave = encher
+
+        def sel():
+            s_ = tv.selection()
+            return int(s_[0]) if s_ else None
+
+        def salvar():
+            n = nome.get().strip()
+            if not n:
+                messagebox.showinfo("Rookbot", "Escreva um nome para a rota (ex.: Troll Cave).", parent=self.root)
+                return
+            if not cv["rota"]:
+                messagebox.showinfo("Rookbot", "A rota está vazia.", parent=self.root)
+                return
+            cv["nome"] = n
+            cavebot.salvar_rota(n, self.m.rota_limpa())
+            nome["values"] = cavebot.rotas_salvas()
+            self._salvar_depois()
+            messagebox.showinfo("Rookbot", f"Rota '{n}' salva ({len(cv['rota'])} waypoints).", parent=self.root)
+
+        def carregar():
+            n = nome.get().strip()
+            if n not in cavebot.rotas_salvas():
+                messagebox.showinfo("Rookbot", "Escolha uma rota salva na lista.", parent=self.root)
+                return
+            try:
+                rota = cavebot.carregar_rota(n)
+            except (OSError, ValueError):
+                messagebox.showwarning("Rookbot", "Não consegui abrir essa rota.", parent=self.root)
+                return
+            with self.m.trava:
+                cv["rota"] = rota
+                cv["nome"] = n
+                self._v_grava.set(False)
+                self.m.cave.reiniciar()
+            self._salvar_depois()
+            encher()
+
+        def limpar():
+            if cv["rota"] and not messagebox.askyesno(
+                    "Rookbot", "Apagar todos os waypoints da tela?\n(a rota salva continua guardada)",
+                    parent=self.root):
+                return
+            with self.m.trava:
+                cv["rota"] = []
+                self.m.cave.reiniciar()
+            self._salvar_depois()
+            encher()
+
+        def apagar():
+            k = sel()
+            if k is not None:
+                with self.m.trava:
+                    del cv["rota"][k]
+                self._salvar_depois()
+                encher()
+
+        def tipo():
+            k = sel()
+            if k is None or cv["rota"][k]["tipo"] == "walk":
+                return
+            wp = cv["rota"][k]
+            ordem = cavebot.ORDEM_ANDAR
+            wp["tipo"] = ordem[(ordem.index(wp["tipo"]) + 1) % len(ordem)] if wp["tipo"] in ordem else "step"
+            wp.pop("alvo", None)
+            self._salvar_depois()
+            encher()
+            tv.selection_set(str(k))
+
+        def comecar():
+            k = sel()
+            if k is not None:
+                self.m.cave.reiniciar()
+                self.m.cave.indice = k
+                encher()
+
+        botao(lin, "Load", carregar, 4).pack(side="left", padx=1)
+        botao(lin, "Save", salvar, 4).pack(side="left", padx=1)
+        botao(bar, "Clear", limpar, 5).pack(side="left", padx=1)
+        botao(bar, "Delete", apagar, 6).pack(side="left", padx=1)
+        botao(bar, "Type", tipo, 4).pack(side="left", padx=1)
+        botao(bar, "Start here", comecar, 9).pack(side="left", padx=1)
+        tv.bind("<Double-1>", lambda e: comecar())
+        encher()
 
     def _sec_settings(self, f):
         cfg = self.m.cfg
@@ -669,6 +827,19 @@ class Janela:
             self.alarme.pack(fill="x", padx=6, pady=2, after=self.lb_status)
         else:
             self.alarme.pack_forget()
+        if self._secao == "cavebot" and getattr(self, "_encher_cave", None):
+            try:
+                pos = st.get("pos")
+                self._lb_pos.config(text=f"Pos: {pos[0]}, {pos[1]}, {pos[2]}" if pos else "Pos: ?",
+                                    fg=VERDE if pos else LARANJA)
+                rota = self.m.cfg["cavebot"]["rota"]
+                if self.m.novidades_cave or getattr(self, "_cave_n", None) != (len(rota), self.m.cave.indice):
+                    self.m.novidades_cave = False
+                    self._encher_cave()
+                if bool(self._v_grava.get()) != bool(self.m.cfg["cavebot"]["gravando"]):
+                    self._v_grava.set(self.m.cfg["cavebot"]["gravando"])
+            except tk.TclError:
+                pass
         if self.m.novidades:
             self.m.novidades = False
             if self._secao == "targeting" and getattr(self, "_encher_criaturas", None):
@@ -890,9 +1061,10 @@ class Editor:
 
 class Posicoes:
     """Mostra o print do jogo e deixa arrastar um retângulo para cada parte."""
-    CORES = {"vida": "#ff4040", "mana": "#4080ff", "battle": "#40ff70", "chat": "#ff9a20", "barra": "#ffff40"}
+    CORES = {"vida": "#ff4040", "mana": "#4080ff", "battle": "#40ff70", "chat": "#ff9a20", "barra": "#ffff40",
+             "minimapa": "#ff40ff", "jogo": "#40ffff"}
     NOMES = {"vida": "HP bar", "mana": "MP bar", "battle": "Battle List", "chat": "Chat (alarme)",
-             "barra": "Action bars"}
+             "barra": "Action bars", "minimapa": "Minimap", "jogo": "Game screen"}
 
     def __init__(self, pai, motor):
         from PIL import Image, ImageTk
@@ -936,7 +1108,10 @@ class Posicoes:
         vida = vision.porcentagem_barra(self.img, reg["vida"])
         mana = vision.porcentagem_barra(self.img, reg["mana"])
         n = len(vision.entradas_battle(self.img, reg["battle"]))
-        self.info.config(text=f"  Lendo agora: HP {vida}% · MP {mana}% · {n} criatura(s) na Battle List")
+        pos, _ = self.m.mapa.localizar(self.img, reg["minimapa"], self.m.cave.pos)
+        onde = f"{pos[0]}, {pos[1]}, {pos[2]}" if pos else "?"
+        self.info.config(text=f"  Lendo agora: HP {vida}% · MP {mana}% · {n} criatura(s) na Battle List · "
+                              f"posição {onde}")
 
     def _ini(self, ev):
         self._p0 = (ev.x, ev.y)

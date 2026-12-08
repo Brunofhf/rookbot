@@ -5,7 +5,7 @@ import queue
 import threading
 import time
 
-from . import config, itens, texto, vision, win
+from . import cavebot, config, itens, mapa, texto, vision, win
 
 PERIODO = 0.12
 
@@ -31,6 +31,10 @@ class Motor:
         self._vistos = []             # (máscara do nome, nome do monstro ou None)
         self.desconhecidos = []       # máscaras de nomes que não são monstros (jogadores/NPCs)
         self.rec = texto.Reconhecedor(itens.CRIATURAS)
+        self.mapa = mapa.Mapa()
+        self.cave = cavebot.CaveBot(self)
+        self.novidades_cave = False   # rota mudou (gravando)
+        self._ocupado = False         # tem monstro para matar
 
     # --------------------------------------------------------- controle ---
     def escolher(self, hwnd, personagem):
@@ -46,7 +50,22 @@ class Motor:
             self._laranja_antes = None
             self._t.clear()
             self.achador = itens.Achador()
+            self.cave.reiniciar()
+            self.cave._pasta_lida = None
         self.novidades = True
+        self.novidades_cave = True
+
+    def salvar_rota_atual(self):
+        cv = self.cfg["cavebot"]
+        if cv.get("nome"):
+            try:
+                cavebot.salvar_rota(cv["nome"], self.rota_limpa())
+            except OSError:
+                pass
+        self.salvar()
+
+    def rota_limpa(self):
+        return [{k: v for k, v in wp.items() if not k.startswith("_")} for wp in self.cfg["cavebot"]["rota"]]
 
     def salvar(self):
         if self.personagem:
@@ -94,6 +113,11 @@ class Motor:
                     else:
                         self.pedidos.put(mod)
                 antes[mod] = baixo
+            if self.cfg["cavebot"].get("gravando"):
+                try:
+                    self.cave.vigiar_entradas()
+                except Exception:
+                    pass
             time.sleep(0.03)
 
     def _som(self):
@@ -174,9 +198,17 @@ class Motor:
         self.status = {"vida": vida, "mana": mana, "battle": len(battle),
                        "msg": "ALARME: responda o !check" if self.alarme else
                               ("Bot ligado" if self.ligado else "Bot desligado")}
+        lig = cfg["ligado"]
+
+        # CaveBot: posição pelo minimapa; o gravador funciona mesmo com o bot desligado
+        cv = cfg["cavebot"]
+        pos_antes = self.cave.pos
+        pos = self.cave.atualizar_posicao(img)
+        self.status["pos"] = pos
+        if cv.get("gravando"):
+            self.cave.gravar(pos)
         if not self.ligado:
             return
-        lig = cfg["ligado"]
 
         # Healing (continua mesmo com o alarme tocando, para não morrer)
         if lig["healing"]:
@@ -214,8 +246,21 @@ class Motor:
                         break
 
         # Targeting + Runes
+        self._ocupado = False
         if lig["targeting"] or lig["runes"]:
             self._ataque(img, battle, lig)
+
+        # CaveBot: segue a rota (para enquanto tem monstro para matar)
+        if lig.get("cavebot") and not cv.get("gravando"):
+            self.cave.confirmar_andar(pos_antes, pos)
+            ocupado = self._ocupado and cv.get("parar_atacar", True)
+            self.cave.seguir(img, pos, ocupado)
+            if self.cave.aviso:
+                self.avisos["cavebot"] = self.cave.aviso
+            else:
+                self.avisos.pop("cavebot", None)
+        else:
+            self.avisos.pop("cavebot", None)
 
     # ------------------------------------------------------------ ataque ---
     def lista_mudou(self):
@@ -275,6 +320,7 @@ class Motor:
         self.status["monstros"] = sum(1 for i in ids if i)
 
         if atacando:
+            self._ocupado = bool(lig["targeting"])
             self.avisos.pop("targeting", None)
             self._clique = None
             if lig["runes"]:
@@ -286,6 +332,8 @@ class Motor:
             return
         if not lig["targeting"]:
             return
+        alvos = [e for e, n in zip(battle, ids) if n and (self.criatura(n) or {}).get("atacar")]
+        self._ocupado = bool(alvos)
 
         agora = time.monotonic()
         if self._clique:
@@ -297,7 +345,6 @@ class Motor:
                 return
             self._clique = None
 
-        alvos = [e for e, n in zip(battle, ids) if n and (self.criatura(n) or {}).get("atacar")]
         if t["prioridade"] == "Lowest health":
             alvos.sort(key=lambda e: e["vida"])
         if alvos:

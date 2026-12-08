@@ -1,0 +1,206 @@
+"""Onde o personagem está: compara o minimapa da tela com o mapa que o próprio cliente guarda.
+
+O cliente salva o que você já explorou em `Client/minimap/Minimap_Color_<x>_<y>_<andar>.png`
+(1 pixel = 1 quadrado, 256x256 por arquivo). O minimapa da tela usa as mesmas cores (paleta de
+216 cores, tudo múltiplo de 51), aumentado 1x, 2x, 4x... O jogador fica na cruz branca.
+Também levamos o andar 7 de Rookgaard completo (tirado dos arquivos do cliente) para quando os
+arquivos ainda não foram salvos.
+"""
+
+import glob
+import os
+import re
+import time
+
+import numpy as np
+
+try:
+    import cv2
+except ImportError:  # pragma: no cover
+    cv2 = None
+
+PASTA_DADOS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dados", "mapa")
+_NOME = re.compile(r"Minimap_Color_(\d+)_(\d+)_(\d+)\.png$")
+_NOME_BASE = re.compile(r"mapa_(\d+)_(\d+)_(\d+)\.png$")
+LIMITE = 300.0             # diferença média aceita com cores exatas (dá ~0)
+LIMITE_TOLERANTE = 1500.0  # print com perda dá ~950
+MIN_PIXELS = 120
+
+
+def _ler_png(caminho):
+    from PIL import Image
+    with Image.open(caminho) as im:
+        return np.array(im.convert("RGB"))
+
+
+class Mapa:
+    def __init__(self):
+        self.pasta = None
+        self.andares = {}        # z -> (x0, y0, img HxWx3 uint8)
+        self._lido = 0.0
+        self.zoom = None         # pixels por quadrado no minimapa da tela (descoberto sozinho)
+        self._modo = None        # (zoom, fase y, fase x) quando as cores vêm suavizadas
+        self._lento = -1e9
+
+    # ------------------------------------------------------------ carregar ---
+    def carregar(self, pasta_cliente=None, forcar=False):
+        """Lê o mapa explorado do cliente (e o andar 7 que vem junto com o bot)."""
+        if pasta_cliente:
+            self.pasta = pasta_cliente
+        if not forcar and time.monotonic() - self._lido < 60 and self.andares:
+            return
+        self._lido = time.monotonic()
+        pedacos = {}
+        for f in glob.glob(os.path.join(PASTA_DADOS, "mapa_*.png")):
+            m = _NOME_BASE.search(f)
+            if m:
+                x, y, z = map(int, m.groups())
+                pedacos.setdefault(z, []).append((x, y, _ler_png(f), 0))
+        if self.pasta:
+            for f in glob.glob(os.path.join(self.pasta, "minimap", "Minimap_Color_*.png")):
+                m = _NOME.search(f)
+                if m:
+                    x, y, z = map(int, m.groups())
+                    try:
+                        pedacos.setdefault(z, []).append((x, y, _ler_png(f), 1))
+                    except OSError:
+                        pass
+        andares = {}
+        for z, lista in pedacos.items():
+            x0 = min(p[0] for p in lista)
+            y0 = min(p[1] for p in lista)
+            x1 = max(p[0] + p[2].shape[1] for p in lista)
+            y1 = max(p[1] + p[2].shape[0] for p in lista)
+            img = np.zeros((y1 - y0, x1 - x0, 3), np.uint8)
+            for x, y, im, _ in sorted(lista, key=lambda p: p[3]):  # o explorado por cima do de fábrica
+                h, w = im.shape[:2]
+                alvo = img[y - y0:y - y0 + h, x - x0:x - x0 + w]
+                novo = im.any(axis=2)
+                alvo[novo] = im[novo]
+            andares[z] = (x0, y0, img)
+        self.andares = andares
+
+    # -------------------------------------------------------------- leitura ---
+    @staticmethod
+    def _zoom(mini):
+        """Tamanho do bloco (1, 2, 4, 8) e a fase, olhando onde a imagem é constante em blocos."""
+        h, w = mini.shape[:2]
+        melhor = (1, 0, 0)
+        for s in (2, 4, 8):
+            achou = None
+            for py in range(s):
+                for px in range(s):
+                    b = mini[py:py + (h - py) // s * s, px:px + (w - px) // s * s].astype(np.int16)
+                    if b.shape[0] < 2 * s or b.shape[1] < 2 * s:
+                        continue
+                    bh, bw = b.shape[0] // s, b.shape[1] // s
+                    blocos = b.reshape(bh, s, bw, s, 3)
+                    igual = (blocos == blocos[:, :1, :, :1]).all(axis=(1, 3, 4)).mean()
+                    if igual > 0.9 and (achou is None or igual > achou[0]):
+                        achou = (igual, py, px)
+            if achou:
+                melhor = (s, achou[1], achou[2])
+        return melhor
+
+    @staticmethod
+    def _cruz(mini):
+        """Centro da cruz branca (o jogador) em pixels do minimapa, ou None."""
+        branco = (mini >= 250).all(axis=2)
+        ys, xs = np.nonzero(branco)
+        if len(ys) < 3 or len(ys) > 200 or np.ptp(ys) > 16 or np.ptp(xs) > 16:
+            return None
+        return float(xs.mean()), float(ys.mean())
+
+    def localizar(self, img, regiao, ultimo=None):
+        """(x, y, z) do jogador e detalhes, ou (None, motivo)."""
+        if cv2 is None or not self.andares:
+            return None, "sem mapa"
+        x0, y0, x1, y1 = regiao
+        mini = img[y0:y1 + 1, x0:x1 + 1]
+        if mini.size == 0:
+            return None, "minimapa fora da tela"
+        s, py, px = self._zoom(mini)
+        r = (None, "não reconheci o minimapa")
+        cores_exatas = (mini % 51 == 0).all(axis=2).mean() > 0.5
+        if s > 1 or cores_exatas:
+            r = self._localizar(mini, regiao, ultimo, s, py, px, exato=True)
+        if r[0] is None and s == 1 and self._modo:  # o jeito tolerante que deu certo da última vez
+            r = self._localizar(mini, regiao, ultimo, *self._modo, exato=False)
+        if r[0] is None and s == 1 and time.monotonic() - self._lento < 5:
+            return r  # a busca tolerante é lenta: no máximo a cada 5 s
+        if r[0] is None and s == 1:  # cores suavizadas: tenta os zooms comuns, de forma tolerante
+            self._lento = time.monotonic()
+            for s2 in (self.zoom or 2, 2, 4):
+                for fy in range(s2):
+                    for fx in range(s2):
+                        r2 = self._localizar(mini, regiao, ultimo, s2, fy, fx, exato=False)
+                        if r2[0] is not None and (r[0] is None or r2[1]["nota"] < r[1]["nota"]):
+                            r = r2
+                if r[0] is not None:
+                    self._modo = (r[1]["zoom"], r[1]["fase"][0], r[1]["fase"][1])
+                    break
+        return r
+
+    def _localizar(self, mini, regiao, ultimo, s, py, px, exato):
+        x0, y0 = regiao[0], regiao[1]
+        cruz = self._cruz(mini)
+        if cruz is None:
+            cruz = ((mini.shape[1] - 1) / 2.0, (mini.shape[0] - 1) / 2.0)
+        modelo = mini[py::s, px::s]
+        h, w = modelo.shape[:2]
+        modelo = modelo[:h, :w]
+        paleta = (modelo % 51 == 0).all(axis=2)
+        preto = ~modelo.any(axis=2)
+        branco = (modelo == 255).all(axis=2)
+        if exato:
+            masc = paleta & ~preto & ~branco
+        else:  # imagem com perda: usa tudo menos o escuro (não explorado) e o branco (cruz)
+            masc = (modelo.max(axis=2) > 30) & (modelo.min(axis=2) < 235)
+        if masc.sum() < MIN_PIXELS:
+            return None, "minimapa sem nada explorado"
+        tx = int((cruz[0] - px) // s)
+        ty = int((cruz[1] - py) // s)
+        t = modelo.astype(np.float32)
+        m3 = np.repeat(masc[..., None], 3, axis=2).astype(np.float32)
+        n = float(masc.sum() * 3)
+
+        ordem = sorted(self.andares, key=lambda z: (0 if ultimo and z == ultimo[2] else 1,
+                                                   abs(z - (ultimo[2] if ultimo else 7))))
+        melhor = None
+        bom = LIMITE / 4 if exato else LIMITE_TOLERANTE * 0.8  # bom o bastante: para de procurar
+        for z in ordem:
+            ax, ay, ref = self.andares[z]
+            cortes = []
+            if ultimo and z == ultimo[2]:  # perto de onde estava: rápido
+                cx, cy = ultimo[0] - ax - tx, ultimo[1] - ay - ty
+                m = 12
+                cortes.append((max(0, cx - m), max(0, cy - m)))
+            cortes.append(None)
+            for corte in cortes:
+                if corte:
+                    jx, jy = corte
+                    area = ref[jy:jy + h + 24, jx:jx + w + 24]
+                else:
+                    jx = jy = 0
+                    area = ref
+                if area.shape[0] < h or area.shape[1] < w:
+                    continue
+                res = cv2.matchTemplate(area.astype(np.float32), t, cv2.TM_SQDIFF, mask=m3)
+                res = np.nan_to_num(res, nan=1e12, posinf=1e12)
+                mn, _, loc, _ = cv2.minMaxLoc(res)
+                nota = mn / n
+                if melhor is None or nota < melhor[0]:
+                    melhor = (nota, z, loc[0] + jx, loc[1] + jy)
+                if nota < bom:
+                    break
+            if melhor and melhor[0] < bom:
+                break
+        if melhor is None or melhor[0] > (LIMITE if exato else LIMITE_TOLERANTE):
+            return None, "não reconheci o minimapa"
+        nota, z, lx, ly = melhor
+        ax, ay, _ = self.andares[z]
+        pos = (ax + lx + tx, ay + ly + ty, z)
+        self.zoom = s
+        info = {"zoom": s, "fase": (py, px), "cruz": (x0 + cruz[0], y0 + cruz[1]), "regiao": regiao,
+                "nota": nota}
+        return pos, info

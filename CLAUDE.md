@@ -42,3 +42,13 @@ Actions (Releases) e peça o resultado.
 - v0.6: `rookbot/estilo.py` desenha os botões como no cliente (pedra com textura, relevo, contorno preto,
   texto com sombra; fonte Verdana Bold via PIL, escala pelo zoom do Windows). `Botao` aceita
   `.config(text=, fg=, command=)`; `selecionar()` para o menu. Listas em moldura afundada (`painel().dentro`).
+- v0.7: CaveBot com Auto Recorder. `mapa.py`: posição (x, y, andar) comparando o minimapa da tela
+  (região `minimapa`) com o mapa explorado que o cliente salva em `Client/minimap/Minimap_Color_X_Y_Z.png`
+  (pasta achada pelo processo do jogo, `win.pasta_cliente`) + andar 7 de fábrica em `dados/mapa/`.
+  Zoom do minimapa descoberto sozinho (blocos constantes), cores exatas (paleta múltipla de 51); com cores
+  suavizadas tenta de forma tolerante (lento, no máx. a cada 5 s). `cavebot.py`: grava walk a cada N sqm e,
+  quando muda de andar, um waypoint step/use/rope (palpite: tecla da corda ou clique direito recente).
+  Seguir: anda clicando no minimapa; para mudar de andar clica na tela do jogo (região `jogo`, 15x11
+  quadrados) e, se não funcionar, tenta os outros jeitos e guarda o que deu certo. Rotas em
+  `rookbot_dados/rotas/<nome>.json`. Para quando tem monstro para matar ("Stop to kill").
+  Simulação completa (gravar + seguir com descida de escada) passou no Linux; falta testar no jogo.
