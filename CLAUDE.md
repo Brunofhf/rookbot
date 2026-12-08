@@ -37,3 +37,5 @@ Actions (Releases) e peça o resultado.
   calibra a fonte com os acertos e passa a comparar pixel a pixel, folga 0.04). Não reconhecidos ficam em
   `Motor.desconhecidos` (botão "Ver" → "É monstro"). Janela redimensionável livre (toolwindow, sem
   min/max), menu vira só ícones abaixo de 470 px, tamanho salvo em `rookbot_dados/_janela.txt`.
+- v0.5: fundo no cinza do Tibia (`#474747`), topo compacto: botão ON/OFF pequeno, sem barras de HP/MP,
+  linha com só os módulos ligados (ou o problema: jogo não achado/minimizado). Título das seções cinza.

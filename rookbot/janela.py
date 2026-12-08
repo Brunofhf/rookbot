@@ -6,15 +6,15 @@ from tkinter import ttk, messagebox
 from . import VERSAO, config, itens, vision, win
 
 # Cores no estilo Tibia (pedra cinza, bordas em relevo)
-PEDRA = "#3d3d3d"
-PEDRA_ESC = "#2c2c2c"
-LISTA = "#262626"
-BOTAO = "#555555"
-BOTAO_ATIVO = "#6a6a6a"
+PEDRA = "#474747"        # o cinza dos painéis do cliente do Tibia
+PEDRA_ESC = "#363636"
+LISTA = "#2e2e2e"
+BOTAO = "#5a5a5a"
+BOTAO_ATIVO = "#707070"
 TEXTO = "#dcdcdc"
 APAGADO = "#8c8c8c"
 VERDE, VERMELHO, LARANJA = "#5fd35f", "#e05050", "#ff9a20"
-AZUL_TITULO = "#2c4a78"
+TITULO = "#3c3c3c"
 F = ("Verdana", 8, "bold")
 F_PEQ = ("Verdana", 7)
 F_TIT = ("Verdana", 10, "bold")
@@ -32,8 +32,9 @@ KEYSYM.update({"KP_Insert": "Num 0", "KP_End": "Num 1", "KP_Down": "Num 2", "KP_
 
 
 def botao(pai, texto, cmd, largura=None, **kw):
+    kw = {"bd": 2, "font": F, **kw}
     b = tk.Button(pai, text=texto, command=cmd, bg=BOTAO, fg=TEXTO, activebackground=BOTAO_ATIVO,
-                  activeforeground="white", relief="raised", bd=2, font=F, cursor="hand2", **kw)
+                  activeforeground="white", relief="raised", cursor="hand2", **kw)
     if largura:
         b.config(width=largura)
     return b
@@ -98,7 +99,7 @@ class Janela:
         self.root.attributes("-topmost", True)
         self.root.configure(bg=PEDRA)
         self.root.resizable(True, True)
-        self.root.minsize(190, 110)
+        self.root.minsize(190, 50)
         try:  # sem minimizar/maximizar: só puxar as bordas
             self.root.attributes("-toolwindow", True)
         except tk.TclError:
@@ -113,27 +114,27 @@ class Janela:
 
         # ---- topo
         topo = tk.Frame(self.root, bg=PEDRA)
-        topo.pack(fill="x", padx=6, pady=(6, 3))
-        botao(topo, "–", self._encolher, 2).pack(side="right")  # primeiro, para nunca sumir
-        self.pers = ttk.Combobox(topo, state="readonly", width=14, style="T.TCombobox", font=F)
-        self.pers.pack(side="left")
+        topo.pack(fill="x", padx=4, pady=(3, 0))
+        pequeno = dict(bd=1, padx=2, pady=0, font=F_PEQ)
+        botao(topo, "–", self._encolher, 2, **pequeno).pack(side="right")  # primeiro, para nunca sumir
+        self.bt_liga = tk.Button(topo, text="OFF", width=4, relief="raised", fg="white", cursor="hand2",
+                                 command=self.m.alternar, bd=1, padx=2, pady=0, font=("Verdana", 7, "bold"))
+        self.bt_liga.pack(side="left")
+        self.pers = ttk.Combobox(topo, state="readonly", width=12, style="T.TCombobox", font=F_PEQ)
+        self.pers.pack(side="left", padx=(3, 0))
         self.pers.bind("<<ComboboxSelected>>", lambda e: self._escolher())
-        botao(topo, "↻", self._listar, 2).pack(side="left", padx=3)
-        self.bt_liga = tk.Button(topo, text="OFF", width=8, relief="raised", bd=2, fg="white",
-                                 font=("Verdana", 9, "bold"), cursor="hand2", command=self.m.alternar)
-        self.bt_liga.pack(side="left", padx=3)
-        self.barras = tk.Canvas(topo, width=130, height=26, bg=PEDRA, highlightthickness=0)
-        self.barras.pack(side="left", padx=4)
+        botao(topo, "↻", self._listar, 2, **pequeno).pack(side="left", padx=2)
 
-        self.lb_status = rotulo(self.root, "", APAGADO, F_PEQ, anchor="w", justify="left", wraplength=540)
-        self.lb_status.pack(fill="x", padx=8)
+        # só o que está ligado (e avisos); uma linha curta
+        self.lb_status = rotulo(self.root, "", VERDE, F_PEQ, anchor="w", justify="left", wraplength=540)
+        self.lb_status.pack(fill="x", padx=6)
         self.alarme = tk.Frame(self.root, bg=LARANJA)
         rotulo(self.alarme, "!check — responda a pergunta no jogo", "black", F, bg=LARANJA).pack(side="left", padx=6, pady=4)
         botao(self.alarme, "Já respondi", self.m.ja_respondi).pack(side="right", padx=6, pady=2)
 
         # ---- corpo: menu + painel
         self.corpo = tk.Frame(self.root, bg=PEDRA)
-        self.corpo.pack(fill="both", expand=True, padx=6, pady=6)
+        self.corpo.pack(fill="both", expand=True, padx=4, pady=4)
         menu = tk.Frame(self.corpo, bg=PEDRA)
         menu.pack(side="left", fill="y")
         self.bt_secao = {}
@@ -277,14 +278,14 @@ class Janela:
             b.config(relief="sunken" if c == chave else "raised", bg=PEDRA_ESC if c == chave else BOTAO)
         for w in self.area.winfo_children():
             w.destroy()
-        tit = tk.Frame(self.area, bg=AZUL_TITULO, relief="raised", bd=2)
+        tit = tk.Frame(self.area, bg=TITULO, relief="raised", bd=1)
         tit.pack(fill="x")
         nome = dict((c, n) for c, n, _ in SECOES)[chave]
         icone = dict((c, i) for c, _, i in SECOES)[chave]
-        tk.Label(tit, text=" " + nome, image=self._foto(icone, 24), compound="left", bg=AZUL_TITULO,
-                 fg="white", font=F_TIT).pack(pady=3)
+        tk.Label(tit, text=" " + nome, image=self._foto(icone, 16), compound="left", bg=TITULO,
+                 fg=TEXTO, font=F).pack(pady=1)
         corpo = tk.Frame(self.area, bg=PEDRA)
-        corpo.pack(fill="both", expand=True, pady=(6, 0))
+        corpo.pack(fill="both", expand=True, pady=(4, 0))
         getattr(self, "_sec_" + chave)(corpo)
 
     def _rodape(self, pai, mod):
@@ -582,7 +583,7 @@ class Janela:
                 return
 
     def _encolher(self):
-        """Botão '–': só a barra de cima (HP/MP, ON/OFF). Clique de novo para abrir."""
+        """Botão '–': só a barra de cima (ON/OFF e o que está ligado). Clique de novo para abrir."""
         self._compacto = not self._compacto
         if self._compacto:
             self._geo_aberta = self.root.geometry()
@@ -590,7 +591,7 @@ class Janela:
             self.root.update_idletasks()
             self.root.geometry(f"{self.root.winfo_width()}x{self.root.winfo_reqheight()}")
         else:
-            self.corpo.pack(fill="both", expand=True, padx=6, pady=6)
+            self.corpo.pack(fill="both", expand=True, padx=4, pady=4)
             self.root.geometry(getattr(self, "_geo_aberta", "560x600"))
 
     def _print(self):
@@ -606,22 +607,12 @@ class Janela:
             return
         Posicoes(self.root, self.m)
 
-    def _desenhar_barras(self, vida, mana):
-        c = self.barras
-        c.delete("all")
-        for y, valor, cor, nome in ((2, vida, "#d03030", "HP"), (15, mana, "#3060d0", "MP")):
-            c.create_rectangle(0, y, 129, y + 10, fill="#1a1a1a", outline="#111111")
-            if valor is not None:
-                c.create_rectangle(1, y + 1, 1 + 127 * valor / 100, y + 9, fill=cor, outline="")
-                c.create_text(65, y + 5, text=f"{nome} {valor:.0f}%", fill="white", font=("Verdana", 6, "bold"))
-
     def _atualizar(self):
         st = self.m.status
         if self.m.ligado:
             self.bt_liga.config(text="ON", bg="#2d8a3e", activebackground="#2d8a3e")
         else:
             self.bt_liga.config(text="OFF", bg="#8a2d2d", activebackground="#8a2d2d")
-        self._desenhar_barras(st.get("vida"), st.get("mana"))
         while not self.m.pedidos.empty():
             mod = self.m.pedidos.get()
             v = self._vm.get(mod)
@@ -631,10 +622,14 @@ class Janela:
                 self.m.cfg["ligado"][mod] = not self.m.cfg["ligado"][mod]
                 self._salvar_depois()
             win.bip(1500 if self.m.modulo_ligado(mod) else 700, 90)
-        mods = "  ".join(("✔" if self.m.modulo_ligado(k) else "✘") + n for k, n in config.NOMES_MODULOS.items())
-        linhas = [f"{st.get('msg', '')} · Battle {st.get('battle', '-')}", mods]
+        ativos = [n for k, n in config.NOMES_MODULOS.items() if self.m.modulo_ligado(k)]
+        msg = st.get("msg", "")
+        problema = "vida" not in st and msg  # jogo não achado, minimizado, erro...
+        linhas = [problema] if problema else []
+        linhas.append("✔ " + "  ✔ ".join(ativos) if ativos else "nada ligado")
         linhas += list(self.m.avisos.values())
-        self.lb_status.config(text="\n".join(linhas))
+        self.lb_status.config(text="\n".join(linhas),
+                              fg=LARANJA if problema else (VERDE if ativos and self.m.ligado else APAGADO))
         if self.m.alarme:
             self.alarme.pack(fill="x", padx=6, pady=2, after=self.lb_status)
         else:
