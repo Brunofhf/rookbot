@@ -26,3 +26,9 @@ Actions (Releases) e peça o resultado.
 - v0.2: atalho liga/desliga por módulo (cura, comida, magias, ataque, runa; `config.MODULOS`), prioridade
   (primeiro da lista / menor vida), "Só os da lista", nomes digitados (`texto.py`: desenha o nome com fontes do
   Windows; sem calibrar exige nota ≥0.94 e folga; depois que um nome conhecido tem imagem, calibra a fonte).
+- v0.3 (8/12/2026): visual estilo Tibia (menu lateral Healing/Food/Spells/Runes/Targeting/CaveBot/Settings,
+  listas com ícone, Add/Edit, Enable + Set Key). Config v3 (`config.PADRAO`, chaves em inglês por módulo).
+  Ação = item (acha o ícone na barra de ações com OpenCV e clica), magia (digita no chat) ou tecla.
+  `ferramentas/extrair_dados.py` tira do cliente `rookbot/dados/itens.json` (comida/potion/runa/ferramentas com
+  ícones 32x32) e `criaturas.json` (bestiário). Barra de ações desenha o ícone 1:1 (match exato no print).
+  Testado pelo usuário na v0.2: ataque (clique com jogo atrás) OK, teclas F com jogo atrás OK (runa, comida).

@@ -18,9 +18,9 @@ jobs:
       - name: Instalar
         run: pip install pyinstaller pillow
       - name: Instalar numpy
-        run: pip install numpy
+        run: pip install numpy opencv-python-headless
       - name: Gerar Rookbot.exe
-        run: pyinstaller --onefile --windowed --name Rookbot --hidden-import PIL.ImageTk main.py
+        run: pyinstaller --onefile --windowed --name Rookbot --hidden-import PIL.ImageTk --add-data "rookbot/dados;rookbot/dados" main.py
       - uses: actions/upload-artifact@v4
         with:
           name: Rookbot
