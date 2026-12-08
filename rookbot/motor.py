@@ -27,17 +27,22 @@ class Motor:
         self.novidades = False        # lista de criaturas mudou
         self._t = {}
         self._laranja_antes = None
-        self._mascaras = []
         self._clique = None
-        self._fonte, self._fonte_pares = None, -1
+        self._vistos = []             # (máscara do nome, nome do monstro ou None)
+        self.desconhecidos = []       # máscaras de nomes que não são monstros (jogadores/NPCs)
+        self.rec = texto.Reconhecedor(itens.CRIATURAS)
 
     # --------------------------------------------------------- controle ---
     def escolher(self, hwnd, personagem):
         with self.trava:
             self.hwnd, self.personagem = hwnd, personagem
             self.cfg = config.carregar(personagem)
-            self._mascaras = [config.texto_para_mascara(c.get("mascara"))
-                              for c in self.cfg["targeting"]["criaturas"]]
+            # versões antigas guardavam jogadores sem nome: fora
+            self.cfg["targeting"]["criaturas"] = [c for c in self.cfg["targeting"]["criaturas"]
+                                                  if c.get("nome", "").strip()]
+            self._vistos, self.desconhecidos = [], []
+            self.rec = texto.Reconhecedor(itens.CRIATURAS)
+            self.rec.adicionar([c["nome"] for c in self.cfg["targeting"]["criaturas"]])
             self._laranja_antes = None
             self._t.clear()
             self.achador = itens.Achador()
@@ -213,38 +218,53 @@ class Motor:
             self._ataque(img, battle, lig)
 
     # ------------------------------------------------------------ ataque ---
+    def lista_mudou(self):
+        """A pessoa mexeu na lista de criaturas: reavalia os nomes vistos."""
+        with self.trava:
+            self.rec.adicionar([c["nome"] for c in self.cfg["targeting"]["criaturas"]])
+            self._vistos = []
+            self.desconhecidos = []
+
+    def criatura(self, nome):
+        if not nome:
+            return None
+        for c in self.cfg["targeting"]["criaturas"]:
+            if c["nome"].strip().lower() == nome:
+                return c
+        return None
+
     def _conhecer(self, img, entrada):
+        """Nome do monstro (minúsculo) ou None se for jogador/NPC/desconhecido."""
         sig = vision.assinatura_nome(img, entrada["nome"])
         if sig is None:
             return None
-        for i, m in enumerate(self._mascaras):
+        for m, nome in self._vistos:
+            if vision.parecido(sig, m) >= 0.85:
+                return nome
+        nome = None
+        for c in self.cfg["targeting"]["criaturas"]:
+            m = config.texto_para_mascara(c.get("mascara"))
             if m is not None and vision.parecido(sig, m) >= 0.85:
-                return i
-        cri = self.cfg["targeting"]["criaturas"]
-        digitados = {c["nome"].strip(): i for i, c in enumerate(cri)
-                     if self._mascaras[i] is None and c["nome"].strip()}
-        pares = [(c["nome"].strip(), self._mascaras[i]) for i, c in enumerate(cri)
-                 if c["nome"].strip() and self._mascaras[i] is not None]
-        if len(pares) != self._fonte_pares:
-            self._fonte_pares = len(pares)
-            self._fonte = texto.calibrar(pares)
-        conhecidos = [n for n, _ in pares if n not in digitados]
-        nome, _ = texto.melhor_nome(sig, list(digitados) + conhecidos, self._fonte) if digitados else (None, 0)
-        if nome not in digitados:
-            nome = None
+                nome = c["nome"].strip().lower()
+                break
+        if nome is None:
+            nome, _ = self.rec.reconhecer(sig)
         with self.trava:
             if nome:
-                i = digitados[nome]
-                cri[i]["mascara"] = config.mascara_para_texto(sig)
-                self._mascaras[i] = sig
-            else:
-                cri.append({"nome": "", "atacar": bool(self.cfg["targeting"]["todos"]),
-                            "mascara": config.mascara_para_texto(sig)})
-                self._mascaras.append(sig)
-                i = len(cri) - 1
+                c = self.criatura(nome)
+                if c is None:
+                    self.cfg["targeting"]["criaturas"].append(
+                        {"nome": nome.title(), "atacar": bool(self.cfg["targeting"]["todos"]),
+                         "mascara": config.mascara_para_texto(sig)})
+                elif not c.get("mascara"):
+                    c["mascara"] = config.mascara_para_texto(sig)
+                self.salvar()
+            elif len(self.desconhecidos) < 40:
+                self.desconhecidos.append(sig)
+            self._vistos.append((sig, nome))
+            del self._vistos[:-300]
         self.novidades = True
-        self.salvar()
-        return i
+        return nome
 
     def _ataque(self, img, battle, lig):
         t = self.cfg["targeting"]
@@ -252,6 +272,7 @@ class Motor:
         ids = [self._conhecer(img, e) for e in battle]
         atacando = any(vision.esta_atacando(img, e) for e in battle)
         assinatura = tuple(ids)
+        self.status["monstros"] = sum(1 for i in ids if i)
 
         if atacando:
             self.avisos.pop("targeting", None)
@@ -276,7 +297,7 @@ class Motor:
                 return
             self._clique = None
 
-        alvos = [e for e, i in zip(battle, ids) if i is not None and i < len(cri) and cri[i]["atacar"]]
+        alvos = [e for e, n in zip(battle, ids) if n and (self.criatura(n) or {}).get("atacar")]
         if t["prioridade"] == "Lowest health":
             alvos.sort(key=lambda e: e["vida"])
         if alvos:

@@ -97,7 +97,13 @@ class Janela:
         self.root.title(f"Rookbot {VERSAO}")
         self.root.attributes("-topmost", True)
         self.root.configure(bg=PEDRA)
-        self.root.resizable(False, False)
+        self.root.resizable(True, True)
+        self.root.minsize(190, 110)
+        try:  # sem minimizar/maximizar: só puxar as bordas
+            self.root.attributes("-toolwindow", True)
+        except tk.TclError:
+            pass
+        self.root.geometry(self._geometria_salva() or "560x600")
         self._estilo()
         self._fotos = {}
         self._salvar_id = None
@@ -108,6 +114,7 @@ class Janela:
         # ---- topo
         topo = tk.Frame(self.root, bg=PEDRA)
         topo.pack(fill="x", padx=6, pady=(6, 3))
+        botao(topo, "–", self._encolher, 2).pack(side="right")  # primeiro, para nunca sumir
         self.pers = ttk.Combobox(topo, state="readonly", width=14, style="T.TCombobox", font=F)
         self.pers.pack(side="left")
         self.pers.bind("<<ComboboxSelected>>", lambda e: self._escolher())
@@ -117,9 +124,8 @@ class Janela:
         self.bt_liga.pack(side="left", padx=3)
         self.barras = tk.Canvas(topo, width=130, height=26, bg=PEDRA, highlightthickness=0)
         self.barras.pack(side="left", padx=4)
-        botao(topo, "–", self._encolher, 2).pack(side="right")
 
-        self.lb_status = rotulo(self.root, "", APAGADO, F_PEQ, anchor="w", justify="left", wraplength=470)
+        self.lb_status = rotulo(self.root, "", APAGADO, F_PEQ, anchor="w", justify="left", wraplength=540)
         self.lb_status.pack(fill="x", padx=8)
         self.alarme = tk.Frame(self.root, bg=LARANJA)
         rotulo(self.alarme, "!check — responda a pergunta no jogo", "black", F, bg=LARANJA).pack(side="left", padx=6, pady=4)
@@ -139,14 +145,53 @@ class Janela:
             b.pack(fill="x", pady=1)
             self.bt_secao[chave] = b
         rotulo(menu, f"Rookbot\n{VERSAO}", APAGADO, F_PEQ).pack(side="bottom", pady=4)
-        self.area = tk.Frame(self.corpo, bg=PEDRA, width=380, height=430)
+        self.menu, self.lb_versao = menu, menu.winfo_children()[-1]
+        self.area = tk.Frame(self.corpo, bg=PEDRA)
         self.area.pack(side="left", fill="both", expand=True, padx=(6, 0))
-        self.area.pack_propagate(False)
+        self._estreito = None
+        self.root.bind("<Configure>", self._redimensionou)
 
         self._listar()
         self._mostrar("healing")
         self.root.after(200, self._atualizar)
         self.root.protocol("WM_DELETE_WINDOW", self._fechar)
+
+    # ------------------------------------------------------ tamanho livre ---
+    _ARQ_GEO = property(lambda self: __import__("os").path.join(config.PASTA, "_janela.txt"))
+
+    def _geometria_salva(self):
+        try:
+            with open(self._ARQ_GEO, encoding="utf-8") as f:
+                g = f.read().strip()
+            return g or None
+        except OSError:
+            return None
+
+    def _guardar_geometria(self):
+        if self._compacto:
+            return
+        self.root.update_idletasks()
+        try:
+            __import__("os").makedirs(config.PASTA, exist_ok=True)
+            with open(self._ARQ_GEO, "w", encoding="utf-8") as f:
+                f.write(self.root.geometry())
+        except OSError:
+            pass
+
+    def _redimensionou(self, ev):
+        if ev.widget is not self.root:
+            return
+        self.lb_status.config(wraplength=max(150, ev.width - 20))
+        estreito = ev.width < 470
+        if estreito != self._estreito:  # janela estreita: menu só com ícones
+            self._estreito = estreito
+            for chave, nome, _ in SECOES:
+                self.bt_secao[chave].config(text="" if estreito else " " + nome,
+                                            width=30 if estreito else 104)
+            if estreito:
+                self.lb_versao.pack_forget()
+            else:
+                self.lb_versao.pack(side="bottom", pady=4)
 
     # ----------------------------------------------------------- visual ---
     def _estilo(self):
@@ -421,7 +466,6 @@ class Janela:
         op.pack(side="bottom", fill="x", pady=(6, 0))
         rotulo(op, "Priority:").pack(side="left")
         self._escolha(op, t, "prioridade", ["First in list", "Lowest health"], 13).pack(side="left", padx=4)
-        rotulo(op, "All Creatures ✘ = só ataca os ✔", APAGADO, F_PEQ).pack(side="left", padx=4)
 
         add = tk.Frame(f, bg=PEDRA)
         add.pack(side="bottom", fill="x", pady=(6, 0))
@@ -434,10 +478,19 @@ class Janela:
             nome["values"] = [c for c in itens.CRIATURAS if txt in c][:200] if txt else itens.CRIATURAS
 
         nome.bind("<KeyRelease>", filtrar)
+
+        bar = tk.Frame(f, bg=PEDRA)
+        bar.pack(side="bottom", fill="x", pady=(4, 0))
+        info = tk.Frame(f, bg=PEDRA)
+        info.pack(side="bottom", fill="x", pady=(4, 0))
+        self._lb_desc = rotulo(info, "", APAGADO, F_PEQ)
+        self._lb_desc.pack(side="left")
+        botao(info, "Ver", lambda: Desconhecidos(self.root, self), 4).pack(side="left", padx=4)
+
         caixa = painel(f)
         caixa.pack(fill="both", expand=True)
-        tv = ttk.Treeview(caixa, style="T.Treeview", show="tree", height=7, selectmode="browse")
-        tv.column("#0", width=340)
+        tv = ttk.Treeview(caixa, style="T.Treeview", show="tree", height=5, selectmode="browse")
+        tv.column("#0", width=300)
         sb = ttk.Scrollbar(caixa, orient="vertical", command=tv.yview)
         tv.configure(yscrollcommand=sb.set)
         tv.pack(side="left", fill="both", expand=True)
@@ -452,11 +505,12 @@ class Janela:
                       tags=("on" if t["todos"] else "off",))
             for i, c in enumerate(cri):
                 img = self._foto_mascara(c.get("mascara")) if c.get("mascara") else ""
-                txt = c["nome"] or "(sem nome)"
-                if not c.get("mascara"):
-                    txt += "  · ainda não visto"
+                txt = c["nome"] + ("" if c.get("mascara") else "  · ainda não visto")
                 tv.insert("", "end", iid=str(i), text=("  ✔ " if c["atacar"] else "  ✘ ") + txt, image=img,
                           tags=("on" if c["atacar"] else "off",))
+            n = len(self.m.desconhecidos)
+            self._lb_desc.config(text=f"Jogadores/NPCs ignorados: {n}" if n else
+                                 "Jogadores e NPCs não entram no Targeting.")
 
         self._encher_criaturas = encher
 
@@ -464,16 +518,23 @@ class Janela:
             s = tv.selection()
             return s[0] if s else None
 
+        def mudou():
+            self.m.lista_mudou()
+            self._salvar_depois()
+            encher()
+
         def adicionar(atacar):
             n = nome.get().strip()
             if not n:
                 return
+            existente = self.m.criatura(n.lower())
             with self.m.trava:
-                cri.append({"nome": n, "atacar": atacar, "mascara": []})
-                self.m._mascaras.append(None)
+                if existente:
+                    existente["atacar"] = atacar
+                else:
+                    cri.append({"nome": n.title(), "atacar": atacar, "mascara": []})
             nome.set("")
-            self._salvar_depois()
-            encher()
+            mudou()
 
         def alternar():
             s = sel()
@@ -487,32 +548,19 @@ class Janela:
             encher()
             tv.selection_set(s)
 
-        def renomear():
-            s = sel()
-            if s not in (None, "todos") and nome.get().strip():
-                cri[int(s)]["nome"] = nome.get().strip()
-                nome.set("")
-                self._salvar_depois()
-                encher()
-
         def apagar():
             s = sel()
             if s not in (None, "todos"):
                 with self.m.trava:
                     del cri[int(s)]
-                    del self.m._mascaras[int(s)]
-                self._salvar_depois()
-                encher()
+                mudou()
 
         tv.bind("<Double-1>", lambda e: alternar())
         botao(add, "Attack", lambda: adicionar(True), 6).pack(side="left", padx=1)
         botao(add, "Ignore", lambda: adicionar(False), 6).pack(side="left", padx=1)
-        bar = tk.Frame(f, bg=PEDRA)
-        bar.pack(side="bottom", fill="x", pady=(4, 0), before=add)
         botao(bar, "✔/✘", alternar, 5).pack(side="left", padx=1)
-        botao(bar, "Rename", renomear, 7).pack(side="left", padx=1)
         botao(bar, "Delete", apagar, 6).pack(side="left", padx=1)
-
+        rotulo(bar, "All Creatures ✔: ataca todo monstro novo", APAGADO, F_PEQ).pack(side="left", padx=4)
         encher()
 
     # ------------------------------------------------------------ ações ---
@@ -534,11 +582,16 @@ class Janela:
                 return
 
     def _encolher(self):
+        """Botão '–': só a barra de cima (HP/MP, ON/OFF). Clique de novo para abrir."""
         self._compacto = not self._compacto
         if self._compacto:
+            self._geo_aberta = self.root.geometry()
             self.corpo.pack_forget()
+            self.root.update_idletasks()
+            self.root.geometry(f"{self.root.winfo_width()}x{self.root.winfo_reqheight()}")
         else:
             self.corpo.pack(fill="both", expand=True, padx=6, pady=6)
+            self.root.geometry(getattr(self, "_geo_aberta", "560x600"))
 
     def _print(self):
         nome = self.m.salvar_print()
@@ -596,12 +649,59 @@ class Janela:
         self.root.after(250, self._atualizar)
 
     def _fechar(self):
+        self._guardar_geometria()
         self.m.salvar()
         self.m.parar = True
         self.root.destroy()
 
     def rodar(self):
         self.root.mainloop()
+
+
+class Desconhecidos:
+    """Nomes vistos na Battle List que o bot achou que NÃO são monstros (jogadores/NPCs).
+
+    Se algum for monstro de verdade, dá para dizer o nome dele aqui.
+    """
+
+    def __init__(self, pai, janela):
+        self.j, self.m = janela, janela.m
+        top = self.top = tk.Toplevel(pai)
+        top.title("Not recognized")
+        top.configure(bg=PEDRA)
+        top.attributes("-topmost", True)
+        rotulo(top, "O bot não considera estes nomes (jogadores/NPCs).\n"
+                    "Se algum for monstro, escreva o nome e clique 'É monstro'.",
+               APAGADO, F_PEQ, justify="left").pack(anchor="w", padx=8, pady=6)
+        g = tk.Frame(top, bg=PEDRA)
+        g.pack(padx=8, pady=(0, 8))
+        if not self.m.desconhecidos:
+            rotulo(g, "(nenhum ainda)", APAGADO).pack()
+        for i, sig in enumerate(list(self.m.desconhecidos)[:15]):
+            linha = tk.Frame(g, bg=PEDRA)
+            linha.pack(fill="x", pady=1)
+            foto = janela._foto_mascara(config.mascara_para_texto(sig))
+            tk.Label(linha, image=foto, bg=PEDRA_ESC, width=130, anchor="w").pack(side="left")
+            v = tk.StringVar()
+            ttk.Combobox(linha, textvariable=v, values=itens.CRIATURAS, width=16, style="T.TCombobox",
+                         font=F).pack(side="left", padx=4)
+            botao(linha, "É monstro", lambda sig=sig, v=v: self._monstro(sig, v.get())).pack(side="left")
+
+    def _monstro(self, sig, nome):
+        nome = nome.strip()
+        if not nome:
+            return
+        with self.m.trava:
+            c = self.m.criatura(nome.lower())
+            if c:
+                c["mascara"] = config.mascara_para_texto(sig)
+            else:
+                self.m.cfg["targeting"]["criaturas"].append(
+                    {"nome": nome.title(), "atacar": True, "mascara": config.mascara_para_texto(sig)})
+        self.m.lista_mudou()
+        self.m.salvar()
+        self.m.novidades = True
+        self.top.destroy()
 
 
 class Editor:

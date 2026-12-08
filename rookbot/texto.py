@@ -10,8 +10,8 @@ import os
 
 import numpy as np
 
-FONTES = ["verdanab.ttf", "verdana.ttf", "tahomabd.ttf", "tahoma.ttf", "arialbd.ttf", "segoeuib.ttf",
-          "DejaVuSans-Bold.ttf", "DejaVuSans.ttf"]
+FONTES = ["verdanab.ttf", "tahomabd.ttf", "verdana.ttf", "arialbd.ttf", "segoeuib.ttf",
+          "DejaVuSans-Bold.ttf"]
 PASTAS = [os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
           "/usr/share/fonts/truetype/dejavu"]
 TAMANHOS = range(9, 15)
@@ -145,5 +145,91 @@ def melhor_nome(tela, nomes, fonte=None):
     melhor, nome = notas[0]
     segundo = notas[1][0] if len(notas) > 1 else 0.0
     if melhor >= 0.94 and melhor - segundo >= 0.05:
+        return nome, melhor
+    return None, melhor
+
+
+class Reconhecedor:
+    """Diz se o nome na Battle List é um MONSTRO (do bestiário do jogo ou digitado).
+
+    Jogadores e NPCs não estão no bestiário, então ficam como "não reconhecidos" e
+    o bot nem considera. Para ser rápido, só desenha os nomes com largura parecida.
+    """
+
+    def __init__(self, nomes):
+        self.fontes = None
+        self.variantes = {}       # texto desenhado -> nome (minúsculo)
+        self.adicionar(nomes)
+        self._larg = {}           # (fonte, texto) -> largura
+        self._des = {}            # (fonte, texto) -> máscara
+        self.fonte = None         # (chave, média) depois de calibrar
+        self.pares = []           # (texto, máscara) reconhecidos com certeza
+
+    def adicionar(self, nomes):
+        for n in nomes:
+            n = n.strip()
+            if not n:
+                continue
+            base = n.lower()
+            for v in {n, base.capitalize(), base.title()}:
+                self.variantes[v] = base
+
+    def _preparar(self):
+        if self.fontes is None:
+            self.fontes = _fontes()
+
+    def _largura(self, chave, fonte, txt):
+        k = (chave, txt)
+        if k not in self._larg:
+            try:
+                self._larg[k] = fonte.getlength(txt)
+            except Exception:
+                self._larg[k] = -999
+        return self._larg[k]
+
+    def _desenho(self, chave, fonte, txt):
+        k = (chave, txt)
+        if k not in self._des:
+            self._des[k] = _desenhar(txt, fonte)
+        return self._des[k]
+
+    def _notas(self, tela, fontes, funcao):
+        w = tela.shape[1]
+        notas = {}  # nome -> (nota, texto)
+        for chave, fonte in fontes:
+            for txt, base in self.variantes.items():
+                if abs(self._largura(chave, fonte, txt) - w) <= 5:
+                    d = self._desenho(chave, fonte, txt)
+                    if d is not None:
+                        n = funcao(tela, d)
+                        if n > notas.get(base, (-1, ""))[0]:
+                            notas[base] = (n, txt)
+        return notas
+
+    def reconhecer(self, tela):
+        """(nome em minúsculo, nota) ou (None, nota)."""
+        self._preparar()
+        if self.fonte:
+            fonte = [(k, f) for k, f in self.fontes if k == self.fonte[0]]
+            notas = self._notas(tela, fonte, exata)
+            r = _decidir(notas, max(0.5, self.fonte[1] - 0.12), 0.04)
+            if r[0]:
+                return r
+        notas = self._notas(tela, self.fontes, nota)
+        nome, n = _decidir(notas, 0.94, 0.05)
+        if nome:
+            # aprende a fonte do jogo com os nomes que tem certeza
+            self.pares.append((notas[nome][1], tela))
+            self.fonte = calibrar(self.pares[-10:])
+        return nome, n
+
+
+def _decidir(notas, minimo, folga):
+    if not notas:
+        return None, 0.0
+    ordem = sorted(((v[0], k) for k, v in notas.items()), reverse=True)
+    melhor, nome = ordem[0]
+    segundo = ordem[1][0] if len(ordem) > 1 else 0.0
+    if melhor >= minimo and melhor - segundo >= folga:
         return nome, melhor
     return None, melhor

@@ -32,3 +32,8 @@ Actions (Releases) e peça o resultado.
   `ferramentas/extrair_dados.py` tira do cliente `rookbot/dados/itens.json` (comida/potion/runa/ferramentas com
   ícones 32x32) e `criaturas.json` (bestiário). Barra de ações desenha o ícone 1:1 (match exato no print).
   Testado pelo usuário na v0.2: ataque (clique com jogo atrás) OK, teclas F com jogo atrás OK (runa, comida).
+- v0.4: jogadores/NPCs fora do Targeting: `texto.Reconhecedor` compara o nome da tela com o bestiário
+  (`criaturas.json`) + nomes digitados (pré-filtro por largura com `getlength`; tolerante ≥0.94 e folga 0.05;
+  calibra a fonte com os acertos e passa a comparar pixel a pixel, folga 0.04). Não reconhecidos ficam em
+  `Motor.desconhecidos` (botão "Ver" → "É monstro"). Janela redimensionável livre (toolwindow, sem
+  min/max), menu vira só ícones abaixo de 470 px, tamanho salvo em `rookbot_dados/_janela.txt`.
