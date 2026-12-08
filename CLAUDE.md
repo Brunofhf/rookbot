@@ -39,3 +39,6 @@ Actions (Releases) e peça o resultado.
   min/max), menu vira só ícones abaixo de 470 px, tamanho salvo em `rookbot_dados/_janela.txt`.
 - v0.5: fundo no cinza do Tibia (`#474747`), topo compacto: botão ON/OFF pequeno, sem barras de HP/MP,
   linha com só os módulos ligados (ou o problema: jogo não achado/minimizado). Título das seções cinza.
+- v0.6: `rookbot/estilo.py` desenha os botões como no cliente (pedra com textura, relevo, contorno preto,
+  texto com sombra; fonte Verdana Bold via PIL, escala pelo zoom do Windows). `Botao` aceita
+  `.config(text=, fg=, command=)`; `selecionar()` para o menu. Listas em moldura afundada (`painel().dentro`).

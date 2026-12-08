@@ -5,16 +5,18 @@ from tkinter import ttk, messagebox
 
 from . import VERSAO, config, itens, vision, win
 
-# Cores no estilo Tibia (pedra cinza, bordas em relevo)
-PEDRA = "#474747"        # o cinza dos painéis do cliente do Tibia
-PEDRA_ESC = "#363636"
-LISTA = "#2e2e2e"
+from . import estilo
+from .estilo import Botao
+
+# Cores do cliente do Tibia
+PEDRA = estilo.FUNDO
+PEDRA_ESC = estilo.FUNDO_ESC
+LISTA = estilo.CAMPO
 BOTAO = "#5a5a5a"
 BOTAO_ATIVO = "#707070"
-TEXTO = "#dcdcdc"
-APAGADO = "#8c8c8c"
-VERDE, VERMELHO, LARANJA = "#5fd35f", "#e05050", "#ff9a20"
-TITULO = "#3c3c3c"
+TEXTO = estilo.TEXTO
+APAGADO = estilo.APAGADO
+VERDE, VERMELHO, LARANJA = estilo.VERDE, estilo.VERMELHO, estilo.LARANJA
 F = ("Verdana", 8, "bold")
 F_PEQ = ("Verdana", 7)
 F_TIT = ("Verdana", 10, "bold")
@@ -31,39 +33,44 @@ KEYSYM.update({"KP_Insert": "Num 0", "KP_End": "Num 1", "KP_Down": "Num 2", "KP_
                "KP_Up": "Num 8", "KP_Prior": "Num 9"})
 
 
-def botao(pai, texto, cmd, largura=None, **kw):
-    kw = {"bd": 2, "font": F, **kw}
-    b = tk.Button(pai, text=texto, command=cmd, bg=BOTAO, fg=TEXTO, activebackground=BOTAO_ATIVO,
-                  activeforeground="white", relief="raised", cursor="hand2", **kw)
-    if largura:
-        b.config(width=largura)
-    return b
+def botao(pai, texto, cmd, largura=None, altura=22, **_):
+    """Botão de pedra do Tibia; 'largura' em letras (mínimo)."""
+    return Botao(pai, texto, cmd, minimo=(largura or 0) * 7 + 14, altura=altura)
 
 
 def rotulo(pai, texto, cor=TEXTO, fonte=F, **kw):
-    return tk.Label(pai, text=texto, bg=kw.pop("bg", PEDRA), fg=cor, font=fonte, **kw)
+    lb = tk.Label(pai, text=texto, bg=kw.pop("bg", PEDRA), fg=cor, font=fonte, **kw)
+    if kw.get("justify") == "left" and "wraplength" not in kw:  # texto longo: quebra na largura que tiver
+        lb.config(anchor="w")
+        lb.bind("<Configure>", lambda e: lb.config(wraplength=max(60, e.width - 4)))
+    return lb
 
 
 def painel(pai, **kw):
-    """Moldura afundada, como as janelas do Tibia."""
-    return tk.Frame(pai, bg=PEDRA_ESC, relief="sunken", bd=2, **kw)
+    """Moldura afundada, como as listas do Tibia: borda escura em cima/esquerda, clara embaixo/direita."""
+    fora = tk.Frame(pai, bg="#5c5c5c", **kw)
+    dentro = tk.Frame(fora, bg=LISTA, highlightthickness=1, highlightbackground="#111111",
+                      highlightcolor="#111111")
+    dentro.pack(fill="both", expand=True, padx=(0, 1), pady=(0, 1))
+    fora.dentro = dentro
+    return fora
 
 
-class SetKey(tk.Button):
+class SetKey(Botao):
     """Botão 'Set Key': clique e aperte a tecla desejada (Esc = nenhuma)."""
 
     def __init__(self, pai, dic, chave, ao_mudar=None):
-        super().__init__(pai, bg=BOTAO, fg=TEXTO, activebackground=BOTAO_ATIVO, relief="raised", bd=2,
-                         font=F, width=11, cursor="hand2", command=self._esperar)
+        super().__init__(pai, "Set Key", largura=92)
+        self.config(command=self._esperar)
         self.dic, self.chave, self.ao_mudar = dic, chave, ao_mudar
         self._mostrar()
 
     def _mostrar(self):
         v = self.dic.get(self.chave, "Nenhum")
-        self.config(text="Set Key" if v in ("", "Nenhum") else v)
+        self.config(text="Set Key" if v in ("", "Nenhum") else v, fg=TEXTO)
 
     def _esperar(self):
-        self.config(text="press a key…")
+        self.config(text="press a key…", fg=LARANJA)
         top = self.winfo_toplevel()
         self._id = top.bind("<KeyPress>", self._tecla)
         self.focus_set()
@@ -104,7 +111,8 @@ class Janela:
             self.root.attributes("-toolwindow", True)
         except tk.TclError:
             pass
-        self.root.geometry(self._geometria_salva() or "560x600")
+        self.root.geometry(self._geometria_salva() or "520x560")
+        estilo.definir_escala(self.root)
         self._estilo()
         self._fotos = {}
         self._salvar_id = None
@@ -112,43 +120,40 @@ class Janela:
         self._vm = {}
         self._secao = "healing"
 
-        # ---- topo
+        # ---- topo: liga/desliga, personagem, o que está ligado
         topo = tk.Frame(self.root, bg=PEDRA)
-        topo.pack(fill="x", padx=4, pady=(3, 0))
-        pequeno = dict(bd=1, padx=2, pady=0, font=F_PEQ)
-        botao(topo, "–", self._encolher, 2, **pequeno).pack(side="right")  # primeiro, para nunca sumir
-        self.bt_liga = tk.Button(topo, text="OFF", width=4, relief="raised", fg="white", cursor="hand2",
-                                 command=self.m.alternar, bd=1, padx=2, pady=0, font=("Verdana", 7, "bold"))
+        topo.pack(fill="x", padx=5, pady=(5, 0))
+        botao(topo, "–", self._encolher, altura=20).pack(side="right")  # primeiro, para nunca sumir
+        self.bt_liga = Botao(topo, "OFF", self.m.alternar, largura=46, altura=20, cor=VERMELHO)
         self.bt_liga.pack(side="left")
-        self.pers = ttk.Combobox(topo, state="readonly", width=12, style="T.TCombobox", font=F_PEQ)
-        self.pers.pack(side="left", padx=(3, 0))
+        self.pers = ttk.Combobox(topo, state="readonly", width=13, style="T.TCombobox", font=F)
+        self.pers.pack(side="left", padx=(5, 0))
         self.pers.bind("<<ComboboxSelected>>", lambda e: self._escolher())
-        botao(topo, "↻", self._listar, 2, **pequeno).pack(side="left", padx=2)
+        botao(topo, "↻", self._listar, altura=20).pack(side="left", padx=(3, 0))
 
-        # só o que está ligado (e avisos); uma linha curta
         self.lb_status = rotulo(self.root, "", VERDE, F_PEQ, anchor="w", justify="left", wraplength=540)
-        self.lb_status.pack(fill="x", padx=6)
+        self.lb_status.pack(fill="x", padx=7, pady=(3, 0))
         self.alarme = tk.Frame(self.root, bg=LARANJA)
         rotulo(self.alarme, "!check — responda a pergunta no jogo", "black", F, bg=LARANJA).pack(side="left", padx=6, pady=4)
-        botao(self.alarme, "Já respondi", self.m.ja_respondi).pack(side="right", padx=6, pady=2)
+        botao(self.alarme, "Já respondi", self.m.ja_respondi).pack(side="right", padx=6, pady=3)
+        tk.Frame(self.root, bg="#2a2a2a", height=1).pack(fill="x", padx=5, pady=(4, 0))
+        tk.Frame(self.root, bg="#5a5a5a", height=1).pack(fill="x", padx=5)
 
         # ---- corpo: menu + painel
         self.corpo = tk.Frame(self.root, bg=PEDRA)
-        self.corpo.pack(fill="both", expand=True, padx=4, pady=4)
+        self.corpo.pack(fill="both", expand=True, padx=5, pady=5)
         menu = tk.Frame(self.corpo, bg=PEDRA)
         menu.pack(side="left", fill="y")
         self.bt_secao = {}
         for chave, nome, icone in SECOES:
-            img = self._foto(icone, 24)
-            b = tk.Button(menu, text=" " + nome, image=img, compound="left", anchor="w", width=104,
-                          bg=BOTAO, fg=TEXTO, activebackground=BOTAO_ATIVO, relief="raised", bd=2,
-                          font=F, cursor="hand2", command=lambda c=chave: self._mostrar(c))
-            b.pack(fill="x", pady=1)
+            b = Botao(menu, nome, lambda c=chave: self._mostrar(c), largura=118, altura=28,
+                      icone=self._icone_pil(icone, 20), alinhar="left")
+            b.pack(pady=(0, 2))
             self.bt_secao[chave] = b
         rotulo(menu, f"Rookbot\n{VERSAO}", APAGADO, F_PEQ).pack(side="bottom", pady=4)
         self.menu, self.lb_versao = menu, menu.winfo_children()[-1]
         self.area = tk.Frame(self.corpo, bg=PEDRA)
-        self.area.pack(side="left", fill="both", expand=True, padx=(6, 0))
+        self.area.pack(side="left", fill="both", expand=True, padx=(5, 0))
         self._estreito = None
         self.root.bind("<Configure>", self._redimensionou)
 
@@ -187,8 +192,7 @@ class Janela:
         if estreito != self._estreito:  # janela estreita: menu só com ícones
             self._estreito = estreito
             for chave, nome, _ in SECOES:
-                self.bt_secao[chave].config(text="" if estreito else " " + nome,
-                                            width=30 if estreito else 104)
+                self.bt_secao[chave].config(text="" if estreito else nome, largura=34 if estreito else 118)
             if estreito:
                 self.lb_versao.pack_forget()
             else:
@@ -198,21 +202,52 @@ class Janela:
     def _estilo(self):
         s = ttk.Style(self.root)
         s.theme_use("clam")
+        escuro, borda = "#1e1e1e", "#111111"
+        s.configure(".", background=PEDRA, foreground=TEXTO, font=F, bordercolor=borda,
+                    lightcolor=PEDRA, darkcolor=PEDRA, troughcolor=LISTA, focuscolor=PEDRA)
         s.configure("T.Treeview", background=LISTA, fieldbackground=LISTA, foreground=TEXTO,
-                    rowheight=34, font=("Verdana", 9, "bold"), borderwidth=0)
-        s.map("T.Treeview", background=[("selected", "#4a4a4a")], foreground=[("selected", "white")])
-        s.configure("T.Treeview.Heading", background=PEDRA_ESC, foreground=TEXTO, font=F, relief="flat")
-        s.configure("T.TCombobox", fieldbackground="#1f1f1f", background=BOTAO, foreground=TEXTO,
-                    arrowcolor=TEXTO)
-        s.map("T.TCombobox", fieldbackground=[("readonly", "#1f1f1f")], foreground=[("readonly", TEXTO)])
-        s.configure("T.TCheckbutton", background=PEDRA, foreground=TEXTO, font=F)
-        s.map("T.TCheckbutton", background=[("active", PEDRA)])
-        s.configure("T.TSpinbox", fieldbackground="#1f1f1f", foreground=TEXTO, background=BOTAO, arrowcolor=TEXTO)
-        s.configure("T.TEntry", fieldbackground="#1f1f1f", foreground=TEXTO)
-        s.configure("Vertical.TScrollbar", background=BOTAO, troughcolor=PEDRA_ESC, arrowcolor=TEXTO)
-        self.root.option_add("*TCombobox*Listbox.background", "#1f1f1f")
+                    rowheight=estilo.px(36), font=F, borderwidth=0, relief="flat")
+        s.layout("T.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        s.map("T.Treeview", background=[("selected", "#555555")], foreground=[("selected", "white")])
+        s.configure("T.Treeview.Heading", background="#3e3e3e", foreground=TEXTO, font=F, relief="raised",
+                    borderwidth=1, lightcolor="#6a6a6a", darkcolor="#262626", padding=(4, 2))
+        s.map("T.Treeview.Heading", background=[("active", "#4a4a4a")])
+        for nome in ("T.TCombobox", "T.TSpinbox", "T.TEntry"):
+            s.configure(nome, fieldbackground=escuro, background="#555555", foreground=TEXTO,
+                        arrowcolor=TEXTO, bordercolor=borda, lightcolor=escuro, darkcolor=escuro,
+                        insertcolor=TEXTO, selectbackground="#555555", selectforeground="white",
+                        padding=(3, 1), arrowsize=estilo.px(12))
+            s.map(nome, fieldbackground=[("readonly", escuro)], foreground=[("readonly", TEXTO)],
+                  background=[("active", "#666666")], lightcolor=[("focus", escuro)])
+        s.configure("T.TCheckbutton", background=PEDRA, foreground=TEXTO, font=F, indicatorbackground=escuro,
+                    indicatorforeground=VERDE, indicatorrelief="sunken", indicatormargin=(0, 0, 5, 0),
+                    upperbordercolor=borda, lowerbordercolor="#6a6a6a", indicatorsize=estilo.px(13))
+        s.map("T.TCheckbutton", background=[("active", PEDRA)], foreground=[("active", "white")],
+              indicatorbackground=[("active", "#2a2a2a")])
+        s.configure("Vertical.TScrollbar", background="#555555", troughcolor="#1b1b1b", arrowcolor=TEXTO,
+                    bordercolor=borda, lightcolor="#727272", darkcolor="#333333", arrowsize=estilo.px(13),
+                    gripcount=0)
+        s.map("Vertical.TScrollbar", background=[("active", "#666666")])
+        self.root.option_add("*TCombobox*Listbox.background", escuro)
         self.root.option_add("*TCombobox*Listbox.foreground", TEXTO)
+        self.root.option_add("*TCombobox*Listbox.selectBackground", "#555555")
         self.root.option_add("*TCombobox*Listbox.font", F)
+
+    def _icone_pil(self, nome, tam):
+        """Ícone recortado (sem a sobra transparente do sprite) e reduzido com suavidade."""
+        from PIL import Image
+        img = itens.icone(nome, 32)
+        if img is None:
+            return None
+        img = img.convert("RGBA")
+        caixa = img.getchannel("A").getbbox()
+        if caixa:
+            img = img.crop(caixa)
+        lado = estilo.px(tam)
+        img.thumbnail((lado, lado), Image.LANCZOS)
+        quad = Image.new("RGBA", (lado, lado), (0, 0, 0, 0))
+        quad.paste(img, ((lado - img.width) // 2, (lado - img.height) // 2))
+        return quad
 
     def _foto(self, nome, tam=24):
         chave = (nome, tam)
@@ -275,15 +310,12 @@ class Janela:
     def _mostrar(self, chave):
         self._secao = chave
         for c, b in self.bt_secao.items():
-            b.config(relief="sunken" if c == chave else "raised", bg=PEDRA_ESC if c == chave else BOTAO)
+            b.selecionar(c == chave)
         for w in self.area.winfo_children():
             w.destroy()
-        tit = tk.Frame(self.area, bg=TITULO, relief="raised", bd=1)
-        tit.pack(fill="x")
         nome = dict((c, n) for c, n, _ in SECOES)[chave]
         icone = dict((c, i) for c, _, i in SECOES)[chave]
-        tk.Label(tit, text=" " + nome, image=self._foto(icone, 16), compound="left", bg=TITULO,
-                 fg=TEXTO, font=F).pack(pady=1)
+        estilo.barra_titulo(self.area, nome, self._icone_pil(icone, 16)).pack(fill="x")
         corpo = tk.Frame(self.area, bg=PEDRA)
         corpo.pack(fill="both", expand=True, pady=(4, 0))
         getattr(self, "_sec_" + chave)(corpo)
@@ -301,14 +333,17 @@ class Janela:
 
     # -- listas de regras (Healing, Food, Spells, Runes)
     def _lista_regras(self, pai, regras, tipo, altura=6):
-        caixa = painel(pai)
-        caixa.pack(fill="both", expand=True)
+        bar = tk.Frame(pai, bg=PEDRA)  # embaixo da lista, sempre visível
+        bar.pack(side="bottom", fill="x", pady=(4, 0))
+        moldura = painel(pai)
+        moldura.pack(fill="both", expand=True)
+        caixa = moldura.dentro
         tv = ttk.Treeview(caixa, style="T.Treeview", columns=("cond",), show="tree headings", height=altura,
                           selectmode="browse")
         tv.heading("#0", text="Action", anchor="w")
         tv.heading("cond", text="Condition", anchor="w")
-        tv.column("#0", width=210)
-        tv.column("cond", width=130)
+        tv.column("#0", width=200, minwidth=80, stretch=True)
+        tv.column("cond", width=110, minwidth=60, stretch=False)
         sb = ttk.Scrollbar(caixa, orient="vertical", command=tv.yview)
         tv.configure(yscrollcommand=sb.set)
         tv.pack(side="left", fill="both", expand=True)
@@ -369,8 +404,6 @@ class Janela:
             tv.selection_set(str(i + d))
 
         tv.bind("<Double-1>", lambda e: editar())
-        bar = tk.Frame(pai, bg=PEDRA)
-        bar.pack(fill="x", pady=(4, 0))
         botao(bar, "Add", lambda: editar(True), 5).pack(side="left", padx=1)
         botao(bar, "Edit", editar, 5).pack(side="left", padx=1)
         botao(bar, "On/Off", alternar, 6).pack(side="left", padx=1)
@@ -405,7 +438,7 @@ class Janela:
     def _sec_healing(self, f):
         self._rodape(f, "healing")
         rotulo(f, "Usa sozinho quando a barra passar do valor (a de cima tem prioridade).",
-               APAGADO, F_PEQ, wraplength=370, justify="left").pack(side="bottom", anchor="w")
+               APAGADO, F_PEQ, justify="left").pack(side="bottom", anchor="w", fill="x")
         self._lista_regras(f, self.m.cfg["healing"], "healing")
 
     def _sec_food(self, f):
@@ -430,16 +463,17 @@ class Janela:
         self._rodape(f, "runes")
         rotulo(f, "Enquanto você ataca um alvo, usa a runa nele, espera o tempo e usa de novo. "
                   "Na barra de ações a runa tem que estar como 'Use on target'.",
-               APAGADO, F_PEQ, wraplength=370, justify="left").pack(side="bottom", anchor="w")
+               APAGADO, F_PEQ, justify="left").pack(side="bottom", anchor="w", fill="x")
         self._lista_regras(f, self.m.cfg["runes"]["regras"], "runes", 4)
 
     def _sec_cavebot(self, f):
-        caixa = painel(f)
-        caixa.pack(fill="both", expand=True)
-        tk.Label(caixa, image=self._foto("map", 32), bg=PEDRA_ESC).pack(pady=(40, 6))
-        rotulo(caixa, "CaveBot — em breve", TEXTO, F_TIT, bg=PEDRA_ESC).pack()
+        moldura = painel(f)
+        moldura.pack(fill="both", expand=True)
+        caixa = moldura.dentro
+        tk.Label(caixa, image=self._foto("map", 32), bg=LISTA).pack(pady=(40, 6))
+        rotulo(caixa, "CaveBot — em breve", TEXTO, F_TIT, bg=LISTA).pack()
         rotulo(caixa, "Gravar a rota andando (Auto Recorder), escadas, corda\n"
-                      "e repetir o caminho. Vem na próxima etapa.", APAGADO, F_PEQ, bg=PEDRA_ESC).pack(pady=6)
+                      "e repetir o caminho. Vem na próxima etapa.", APAGADO, F_PEQ, bg=LISTA).pack(pady=6)
 
     def _sec_settings(self, f):
         cfg = self.m.cfg
@@ -453,11 +487,11 @@ class Janela:
             row=2, column=0, columnspan=2, sticky="w", pady=4)
         bts = tk.Frame(f, bg=PEDRA)
         bts.pack(fill="x", pady=8, anchor="w")
-        botao(bts, "Test sound", lambda: win.bip(1800, 300), 16).pack(anchor="w", pady=2)
-        botao(bts, "Adjust positions", self._posicoes, 16).pack(anchor="w", pady=2)
-        botao(bts, "Save print for Claude", self._print, 16).pack(anchor="w", pady=2)
+        botao(bts, "Test sound", lambda: win.bip(1800, 300), 22).pack(anchor="w", pady=2)
+        botao(bts, "Adjust positions", self._posicoes, 22).pack(anchor="w", pady=2)
+        botao(bts, "Save print for Claude", self._print, 22).pack(anchor="w", pady=2)
         rotulo(f, f"Configurações e prints ficam em:\n{config.PASTA}", APAGADO, F_PEQ,
-               wraplength=370, justify="left").pack(anchor="w", pady=8)
+               justify="left").pack(anchor="w", fill="x", pady=8)
 
     # -- Targeting
     def _sec_targeting(self, f):
@@ -488,8 +522,9 @@ class Janela:
         self._lb_desc.pack(side="left")
         botao(info, "Ver", lambda: Desconhecidos(self.root, self), 4).pack(side="left", padx=4)
 
-        caixa = painel(f)
-        caixa.pack(fill="both", expand=True)
+        moldura = painel(f)
+        moldura.pack(fill="both", expand=True)
+        caixa = moldura.dentro
         tv = ttk.Treeview(caixa, style="T.Treeview", show="tree", height=5, selectmode="browse")
         tv.column("#0", width=300)
         sb = ttk.Scrollbar(caixa, orient="vertical", command=tv.yview)
@@ -591,8 +626,8 @@ class Janela:
             self.root.update_idletasks()
             self.root.geometry(f"{self.root.winfo_width()}x{self.root.winfo_reqheight()}")
         else:
-            self.corpo.pack(fill="both", expand=True, padx=4, pady=4)
-            self.root.geometry(getattr(self, "_geo_aberta", "560x600"))
+            self.corpo.pack(fill="both", expand=True, padx=5, pady=5)
+            self.root.geometry(getattr(self, "_geo_aberta", "520x560"))
 
     def _print(self):
         nome = self.m.salvar_print()
@@ -609,10 +644,10 @@ class Janela:
 
     def _atualizar(self):
         st = self.m.status
-        if self.m.ligado:
-            self.bt_liga.config(text="ON", bg="#2d8a3e", activebackground="#2d8a3e")
-        else:
-            self.bt_liga.config(text="OFF", bg="#8a2d2d", activebackground="#8a2d2d")
+        estado = ("● ON", VERDE) if self.m.ligado else ("● OFF", VERMELHO)
+        if getattr(self, "_estado_liga", None) != estado:
+            self._estado_liga = estado
+            self.bt_liga.config(text=estado[0], fg=estado[1])
         while not self.m.pedidos.empty():
             mod = self.m.pedidos.get()
             v = self._vm.get(mod)
@@ -667,7 +702,7 @@ class Desconhecidos:
         top.attributes("-topmost", True)
         rotulo(top, "O bot não considera estes nomes (jogadores/NPCs).\n"
                     "Se algum for monstro, escreva o nome e clique 'É monstro'.",
-               APAGADO, F_PEQ, justify="left").pack(anchor="w", padx=8, pady=6)
+               APAGADO, F_PEQ, justify="left").pack(anchor="w", fill="x", padx=8, pady=6)
         g = tk.Frame(top, bg=PEDRA)
         g.pack(padx=8, pady=(0, 8))
         if not self.m.desconhecidos:
@@ -748,8 +783,9 @@ class Editor:
         tr = tk.Frame(g, bg=PEDRA)
         tr.grid(row=lin, column=1, sticky="w")
         for t in ("Item", "Spell", "Key"):
-            tk.Radiobutton(tr, text=t, value=t, variable=self.tipo_acao, bg=PEDRA, fg=TEXTO, selectcolor=PEDRA_ESC,
-                           activebackground=PEDRA, font=F, command=self._trocar).pack(side="left")
+            tk.Radiobutton(tr, text=t, value=t, variable=self.tipo_acao, bg=PEDRA, fg=TEXTO, selectcolor=LISTA,
+                           activebackground=PEDRA, activeforeground="white", font=F, bd=0,
+                           highlightthickness=0, command=self._trocar).pack(side="left")
         lin += 1
 
         self.linha_item = tk.Frame(g, bg=PEDRA)
@@ -873,7 +909,7 @@ class Posicoes:
         self.qual = tk.StringVar(value="vida")
         for k, n in self.NOMES.items():
             tk.Radiobutton(barra, text=n, value=k, variable=self.qual, fg=self.CORES[k], bg=PEDRA,
-                           selectcolor=PEDRA_ESC, activebackground=PEDRA, font=F).pack(side="left")
+                           selectcolor=LISTA, activebackground=PEDRA, font=F, bd=0, highlightthickness=0).pack(side="left")
         botao(barra, "Default", self._padrao).pack(side="right", padx=4, pady=2)
         self.info = rotulo(self.top, "", TEXTO, F, anchor="w")
         self.info.pack(fill="x")
