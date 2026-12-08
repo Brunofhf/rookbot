@@ -5,7 +5,7 @@ import queue
 import threading
 import time
 
-from . import cavebot, config, itens, mapa, texto, vision, win
+from . import cavebot, config, itens, mapa, notificar, texto, vision, win
 
 PERIODO = 0.12
 
@@ -17,6 +17,10 @@ class Motor:
         self.cfg = config.carregar(None)
         self.ligado = False
         self.alarme = False
+        self.alarme_desde = 0.0       # quando o !check apareceu (para contar os 2 minutos)
+        self.aviso_celular = ""       # resultado do último aviso no Telegram
+        self._sinal_antes = False
+        self._vermelho_antes = None
         self.parar = False
         self.status = {"msg": "Escolha o personagem."}
         self.avisos = {}              # módulo -> aviso (ex.: item não achado na barra)
@@ -79,6 +83,25 @@ class Motor:
     def ja_respondi(self):
         self.alarme = False
         self._laranja_antes = None
+        self._vermelho_antes = None
+
+    def tempo_check(self):
+        """Segundos que faltam dos 2 minutos do !check."""
+        return max(0, int(120 - (time.monotonic() - self.alarme_desde))) if self.alarme else None
+
+    def _disparar(self, img):
+        self.alarme = True
+        self.alarme_desde = time.monotonic()
+        g = self.cfg["geral"]
+        if g.get("telegram") and g.get("tg_token") and g.get("tg_chat"):
+            jogo = vision._recorte(img, self.cfg["regioes"]["jogo"])
+            self.aviso_celular = "enviando aviso…"
+
+            def fim(erro):
+                self.aviso_celular = f"Telegram: {erro}" if erro else "aviso enviado ao celular"
+            notificar.enviar_depois(g["tg_token"], g["tg_chat"],
+                                    f"⚠️ {self.personagem}: !check do Sistema Anti-Bot! Você tem 2 minutos.",
+                                    None if jogo is None else jogo.copy(), fim)
 
     def modulo_ligado(self, mod):
         return bool(self.cfg["ligado"].get(mod))
@@ -113,6 +136,12 @@ class Motor:
                     else:
                         self.pedidos.put(mod)
                 antes[mod] = baixo
+            # respondeu o !check: apertou Enter com o jogo na frente
+            enter = win.atalho_baixo("Enter")
+            if enter and not antes.get("_enter") and self.alarme and self.hwnd and win.na_frente(self.hwnd) \
+                    and time.monotonic() - self.alarme_desde > 3:
+                self.ja_respondi()
+            antes["_enter"] = enter
             if self.cfg["cavebot"].get("gravando"):
                 try:
                     self.cave.vigiar_entradas()
@@ -123,9 +152,15 @@ class Motor:
     def _som(self):
         while not self.parar:
             if self.alarme:
-                win.bip(1800, 250)
-                win.bip(1200, 250)
-                time.sleep(0.3)
+                falta = self.tempo_check() or 0
+                if falta <= 30:  # perto do fim: mais forte
+                    win.bip(2200, 150)
+                    win.bip(1400, 150)
+                    time.sleep(0.05)
+                else:
+                    win.bip(1800, 250)
+                    win.bip(1200, 250)
+                    time.sleep(0.6 if falta < 90 else 1.0)
             else:
                 time.sleep(0.2)
 
@@ -188,12 +223,15 @@ class Motor:
         mana = vision.porcentagem_barra(img, reg["mana"])
         battle = vision.entradas_battle(img, reg["battle"])
 
-        # alarme do !check: texto laranja novo no chat
-        laranja = vision.pixels_laranja(img, reg["chat"])
-        if self._laranja_antes is not None and laranja - self._laranja_antes >= 15 \
-                and cfg["geral"]["alarme"] and not self.alarme:
-            self.alarme = True
-        self._laranja_antes = laranja
+        # alarme do !check: a frase do Sistema Anti-Bot aparece no meio da tela (vermelha/laranja,
+        # centrada no personagem) ou uma linha vermelha nova no chat. O bot só avisa; quem responde é você.
+        sinal = vision.aviso_check(img, reg["jogo"])
+        vermelho = vision.pixels_vermelhos(img, reg["chat"])
+        novo_chat = self._vermelho_antes is not None and vermelho - self._vermelho_antes >= 25
+        self._vermelho_antes = vermelho
+        if cfg["geral"]["alarme"] and not self.alarme and ((sinal and not self._sinal_antes) or novo_chat):
+            self._disparar(img)
+        self._sinal_antes = sinal
 
         self.status = {"vida": vida, "mana": mana, "battle": len(battle),
                        "msg": "ALARME: responda o !check" if self.alarme else

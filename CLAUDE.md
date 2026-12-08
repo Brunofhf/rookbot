@@ -52,3 +52,13 @@ Actions (Releases) e peça o resultado.
   quadrados) e, se não funcionar, tenta os outros jeitos e guarda o que deu certo. Rotas em
   `rookbot_dados/rotas/<nome>.json`. Para quando tem monstro para matar ("Stop to kill").
   Simulação completa (gravar + seguir com descida de escada) passou no Linux; falta testar no jogo.
+- v0.8: alarme do !check refeito pela página do servidor (texto laranja sobre o personagem + mensagem
+  vermelha "Sistema Anti-Bot: ..." na tela e no Server Log; 2 minutos para responder `!check <palavra>`).
+  `vision.aviso_check`: frase colorida com contorno preto, larga (>22% da tela) e centrada no personagem
+  (dano e fala de monstro não contam); também linha vermelha nova no chat. Contagem de 2:00 na janela
+  (vermelha nos últimos 30 s, bipe mais forte), Enter com o jogo na frente = respondeu (desliga o alarme;
+  se vier outro check, toca de novo). Aviso no celular pelo Telegram (`notificar.py`, token/chat ID em
+  Settings, ficam só no config local). CaveBot/ataque/magias param durante o check; cura e comida não.
+  **Pedido do usuário para responder o check sozinho: recusado** (burla o anti-bot do servidor). Se virar
+  ferramenta oficial, a isenção tem que ser feita no servidor pelo dono (Léo), não no bot.
+  Cores reais do texto do check ainda não vistas num print do jogo (testado com texto desenhado).

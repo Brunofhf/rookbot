@@ -281,6 +281,7 @@ def _frente(hwnd):
 # Atalhos do bot (liga/desliga). Funcionam em qualquer janela.
 _BASE_ATALHO = dict(TECLAS)
 _BASE_ATALHO.update({f"Num {i}": 0x60 + i for i in range(10)})
+_BASE_ATALHO["Enter"] = 0x0D
 ATALHOS = ["Nenhum"] + [f"F{i}" for i in range(1, 13)] + [f"Shift+F{i}" for i in range(1, 13)] + \
           [f"Ctrl+F{i}" for i in range(1, 13)] + \
           ["Insert", "Delete", "Home", "End", "Page Up", "Page Down", "Pause", "Scroll Lock"] + \

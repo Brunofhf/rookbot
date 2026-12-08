@@ -134,7 +134,8 @@ class Janela:
         self.lb_status = rotulo(self.root, "", VERDE, F_PEQ, anchor="w", justify="left", wraplength=540)
         self.lb_status.pack(fill="x", padx=7, pady=(3, 0))
         self.alarme = tk.Frame(self.root, bg=LARANJA)
-        rotulo(self.alarme, "!check — responda a pergunta no jogo", "black", F, bg=LARANJA).pack(side="left", padx=6, pady=4)
+        self.lb_alarme = rotulo(self.alarme, "", "black", F, bg=LARANJA)
+        self.lb_alarme.pack(side="left", padx=6, pady=4)
         botao(self.alarme, "Já respondi", self.m.ja_respondi).pack(side="right", padx=6, pady=3)
         tk.Frame(self.root, bg="#2a2a2a", height=1).pack(fill="x", padx=5, pady=(4, 0))
         tk.Frame(self.root, bg="#5a5a5a", height=1).pack(fill="x", padx=5)
@@ -639,7 +640,7 @@ class Janela:
         g.pack(fill="x", anchor="w")
         rotulo(g, "Bot on/off:").grid(row=0, column=0, sticky="w", pady=4)
         SetKey(g, cfg["atalhos"], "bot", self._salvar_depois).grid(row=0, column=1, sticky="w", padx=6)
-        self._check(g, cfg["geral"], "alarme", "Alarme do !check (texto laranja no chat)").grid(
+        self._check(g, cfg["geral"], "alarme", "Alarme do !check (Sistema Anti-Bot)").grid(
             row=1, column=0, columnspan=2, sticky="w", pady=4)
         self._check(g, cfg["targeting"], "clicar_atras", "Clicar com o jogo atrás de outra janela").grid(
             row=2, column=0, columnspan=2, sticky="w", pady=4)
@@ -648,8 +649,64 @@ class Janela:
         botao(bts, "Test sound", lambda: win.bip(1800, 300), 22).pack(anchor="w", pady=2)
         botao(bts, "Adjust positions", self._posicoes, 22).pack(anchor="w", pady=2)
         botao(bts, "Save print for Claude", self._print, 22).pack(anchor="w", pady=2)
+        self._telegram(f)
         rotulo(f, f"Configurações e prints ficam em:\n{config.PASTA}", APAGADO, F_PEQ,
                justify="left").pack(anchor="w", fill="x", pady=8)
+
+    def _telegram(self, f):
+        """Aviso do !check no celular (Telegram)."""
+        from . import notificar
+        g = self.m.cfg["geral"]
+        caixa = tk.Frame(f, bg=PEDRA)
+        caixa.pack(fill="x", anchor="w", pady=(4, 0))
+        self._check(caixa, g, "telegram", "Avisar no celular (Telegram)").grid(row=0, column=0, columnspan=3,
+                                                                              sticky="w", pady=(0, 4))
+        rotulo(caixa, "Token:").grid(row=1, column=0, sticky="w")
+        ttk.Entry(caixa, textvariable=self._var(g, "tg_token"), show="•", width=22, style="T.TEntry",
+                  font=F).grid(row=1, column=1, columnspan=2, sticky="we", padx=4, pady=2)
+        rotulo(caixa, "Chat ID:").grid(row=2, column=0, sticky="w")
+        v_chat = self._var(g, "tg_chat")
+        ttk.Entry(caixa, textvariable=v_chat, width=12, style="T.TEntry", font=F).grid(
+            row=2, column=1, sticky="w", padx=4, pady=2)
+        resultado = rotulo(caixa, "", APAGADO, F_PEQ, justify="left")
+
+        def achar():
+            if not g.get("tg_token"):
+                resultado.config(text="Cole o token primeiro.", fg=LARANJA)
+                return
+            try:
+                chat = notificar.achar_chat(g["tg_token"])
+            except Exception as e:
+                resultado.config(text=f"Erro: {e}", fg=VERMELHO)
+                return
+            if chat:
+                v_chat.set(chat)
+                resultado.config(text="Achei! Agora clique em Test.", fg=VERDE)
+            else:
+                resultado.config(text="Mande um 'oi' para o seu bot no Telegram e tente de novo.", fg=LARANJA)
+
+        def testar():
+            if not (g.get("tg_token") and g.get("tg_chat")):
+                resultado.config(text="Falta o token ou o chat ID.", fg=LARANJA)
+                return
+            resultado.config(text="Enviando…", fg=APAGADO)
+
+            def fim(erro):
+                self.root.after(0, lambda: resultado.config(
+                    text=f"Erro: {erro}" if erro else "Chegou no celular? Então está pronto.",
+                    fg=VERMELHO if erro else VERDE))
+            notificar.enviar_depois(g["tg_token"], g["tg_chat"], "Rookbot: teste do aviso do !check ✅",
+                                    None, fim)
+
+        bts = tk.Frame(caixa, bg=PEDRA)
+        bts.grid(row=3, column=0, columnspan=3, sticky="w", pady=2)
+        botao(bts, "Find chat ID", achar).pack(side="left", padx=(0, 2))
+        botao(bts, "Test", testar).pack(side="left")
+        resultado.grid(row=4, column=0, columnspan=3, sticky="we")
+        rotulo(caixa, "Como criar: no Telegram, fale com @BotFather → /newbot → copie o token e cole aqui. "
+                      "Mande um 'oi' para o seu bot e clique em Find chat ID.", APAGADO, F_PEQ,
+               justify="left").grid(row=5, column=0, columnspan=3, sticky="we", pady=(2, 0))
+        caixa.columnconfigure(2, weight=1)
 
     # -- Targeting
     def _sec_targeting(self, f):
@@ -824,6 +881,12 @@ class Janela:
         self.lb_status.config(text="\n".join(linhas),
                               fg=LARANJA if problema else (VERDE if ativos and self.m.ligado else APAGADO))
         if self.m.alarme:
+            falta = self.m.tempo_check() or 0
+            cor = VERMELHO if falta <= 30 else LARANJA
+            self.alarme.config(bg=cor)
+            extra = f"\n{self.m.aviso_celular}" if self.m.aviso_celular else ""
+            self.lb_alarme.config(bg=cor, justify="left",
+                                  text=f"!check — responda no jogo · {falta // 60}:{falta % 60:02d}{extra}")
             self.alarme.pack(fill="x", padx=6, pady=2, after=self.lb_status)
         else:
             self.alarme.pack_forget()

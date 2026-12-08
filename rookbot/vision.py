@@ -154,3 +154,57 @@ def pixels_laranja(img, reg):
         return 0
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
     return int(((r > 200) & (g > 60) & (g < 170) & (b < 70) & (r - g > 70)).sum())
+
+
+# ------------------------------------------------------------ !check ---
+def _vermelho(a):
+    r, g, b = a[..., 0].astype(int), a[..., 1].astype(int), a[..., 2].astype(int)
+    return (r >= 180) & (g <= 140) & (b <= 150) & (r - g >= 80) & (np.abs(g - b) <= 50)
+
+
+def _colorido(a):
+    """Texto vermelho, rosado ou laranja (o vermelho manda)."""
+    r, g, b = a[..., 0].astype(int), a[..., 1].astype(int), a[..., 2].astype(int)
+    return (r >= 170) & (r - np.maximum(g, b) >= 50)
+
+
+def _com_contorno(cor, a):
+    """Só os pixels coloridos encostados no contorno preto que todo texto do jogo tem."""
+    escuro = a.max(axis=2) < 60
+    perto = escuro.copy()
+    perto[1:] |= escuro[:-1]
+    perto[:-1] |= escuro[1:]
+    perto[:, 1:] |= escuro[:, :-1]
+    perto[:, :-1] |= escuro[:, 1:]
+    return cor & perto
+
+
+def pixels_vermelhos(img, reg):
+    """Quantos pixels de texto vermelho (mensagens do sistema) há na região."""
+    a = _recorte(img, reg)
+    return 0 if a is None else int(_vermelho(a).sum())
+
+
+def _linhas_centradas(mask, largura_min, centro, folga, minimo=10):
+    """Linhas de pixels com texto espalhado numa largura grande e centrado no personagem."""
+    n = 0
+    for linha in mask:
+        xs = np.flatnonzero(linha)
+        if len(xs) >= minimo and xs[-1] - xs[0] >= largura_min and abs((xs[0] + xs[-1]) / 2 - centro) <= folga:
+            n += 1
+    return n
+
+
+def aviso_check(img, jogo):
+    """True se na tela do jogo aparece uma frase colorida (vermelha/laranja), com contorno preto, larga e
+    centrada no personagem, logo acima ou logo abaixo dele: é como o Sistema Anti-Bot escreve.
+    Números de dano são estreitos; falas de monstros ficam em cima do monstro, não centradas em você."""
+    a = _recorte(img, jogo)
+    if a is None:
+        return False
+    h, w = a.shape[:2]
+    th = h / 11.0
+    cy = h / 2.0
+    faixa = a[int(max(0, cy - th * 3)):int(min(h, cy + th * 3))]
+    mask = _com_contorno(_colorido(faixa), faixa)
+    return _linhas_centradas(mask, w * 0.22, w / 2.0, w * 0.12) >= 4
