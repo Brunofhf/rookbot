@@ -51,7 +51,7 @@ Actions (Releases) e peça o resultado.
   Seguir: anda clicando no minimapa; para mudar de andar clica na tela do jogo (região `jogo`, 15x11
   quadrados) e, se não funcionar, tenta os outros jeitos e guarda o que deu certo. Rotas em
   `rookbot_dados/rotas/<nome>.json`. Para quando tem monstro para matar ("Stop to kill").
-  Simulação completa (gravar + seguir com descida de escada) passou no Linux; falta testar no jogo.
+  Simulação completa passou no Linux; 9/12 o usuário testou numa cave: CaveBot funcionou ok.
 - v0.8: alarme do !check refeito pela página do servidor (texto laranja sobre o personagem + mensagem
   vermelha "Sistema Anti-Bot: ..." na tela e no Server Log; 2 minutos para responder `!check <palavra>`).
   `vision.aviso_check`: frase colorida com contorno preto, larga (>22% da tela) e centrada no personagem
