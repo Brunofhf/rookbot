@@ -84,6 +84,13 @@ Actions (Releases) e peça o resultado.
 - Crocodile (está no bestiário) não foi reconhecido na Battle List: ficou "ainda não visto" e "Jogadores/NPCs
   ignorados: 2" (provavelmente os crocodilos). Centipede/Butterfly reconheceu. Investigar com print da
   Battle List (nota estrita depois de calibrar?). Paliativo: "Ver" → "É monstro".
+- Food novo (pedido 9/12): comer quando estiver com fome e continuar comendo até ficar "full"; repetir.
+  Plano: ler o tempo "Food mm:ss" da janela Skills (região nova "food", dígitos da fonte do jogo aprendidos de
+  um print PNG): 00:00 = com fome → come a cada ~1,5 s até o tempo parar de subir (cheio). Alternativa: ícone
+  de fome nas condições. Pedir print PNG (Save print for Claude).
+- CaveBot no Pondox mostrou "Pos: ?" (print images/16.webp, layout com minimapa em ~x1735-1840, y0-80 da
+  captura recortada). Conferir região minimapa com print PNG.
+- Crocodile depois passou a ser atacado (21 mortos no print 16).
 - Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes, Food (item na barra) e Spells (rune maker adori min vis) funcionando;
   dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
