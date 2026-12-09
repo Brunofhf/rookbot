@@ -85,6 +85,8 @@ Actions (Releases) e peça o resultado.
   Pedido 9/12 que motivou: Severino parou de runar quando o usuário trocou o personagem na lista do bot.
 
 ## Pendências
+- Compatibilidade: o usuário está salvando rotas do CaveBot (`rookbot_dados/rotas/*.json`) e configs de
+  personagem; versões novas têm que continuar lendo esses arquivos (não mudar o formato sem converter).
 - Pedir print real de um check (cor e se aparece no Server Log/tela) para confirmar o alarme.
 - Se o modo minimizado não funcionar no Qt, sugerir deixar o jogo atrás (não minimizado).
 - Ideia do usuário (9/12, só anotar): modo de ataque no Targeting por criatura ou geral: **Chase** (segue o
