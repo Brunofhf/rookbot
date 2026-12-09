@@ -112,7 +112,9 @@ def assinatura_nome(img, reg):
     a = _recorte(img, reg)
     if a is None:
         return None
-    m = a.max(axis=-1) > 135
+    a = a.astype(np.int16)
+    vermelho = (a[..., 0] - np.maximum(a[..., 1], a[..., 2])) > 50  # quadrado vermelho do ataque
+    m = (a.max(axis=-1) > 135) & ~vermelho
     cols = np.where(m.any(axis=0))[0]
     rows = np.where(m.any(axis=1))[0]
     if cols.size < 3 or rows.size < 3:

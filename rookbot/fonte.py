@@ -33,6 +33,7 @@ class Fonte:
     def __init__(self, caminho=None, extra=None):
         self.glifos = {}
         self.pares = {}
+        self.esq = {}                 # quanto a letra encosta na anterior (f e t: -1)
         self.espaco = 6
         self.versao = 0               # muda quando aprende letra nova
         self._extra = extra
@@ -47,6 +48,7 @@ class Fonte:
             for ch, g in d.get("glifos", {}).items():
                 if ch not in self.glifos:
                     self.glifos[ch] = (_bits(g["bm"]), int(g["cima"]), int(g.get("depois", 2)))
+                    self.esq[ch] = int(g.get("esq", 0))
 
     # ------------------------------------------------- aprender sozinha ---
     @staticmethod
@@ -145,7 +147,8 @@ class Fonte:
                 continue
             bm, cima, depois = self.glifos[c]
             if ant is not None and ant != " ":
-                x += self.pares.get(ant + c, self.glifos[ant][2]) - self.glifos[ant][2]
+                vao = self.pares.get(ant + c, self.glifos[ant][2] + self.esq.get(c, 0))
+                x += vao - self.glifos[ant][2]
             pecas.append((x, cima, bm))
             x += bm.shape[1] + depois
             ant = c

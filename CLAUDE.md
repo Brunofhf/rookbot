@@ -85,6 +85,12 @@ Actions (Releases) e peça o resultado.
   Pedido 9/12 que motivou: Severino parou de runar quando o usuário trocou o personagem na lista do bot.
 
 ## Pendências
+- 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a
+  fonte usava o vão padrão do r → agora cada letra tem "depois" (lado direito) e "esq" (lado esquerdo; f e t
+  = -1), ajustados por mínimos quadrados nos pares do print (489 de 490 exatos); (2) o quadrado vermelho do
+  ataque entrava na máscara do nome → `assinatura_nome` ignora pixels vermelhos. Testado no webp: 3/3 Dwarf.
+  Commit com [skip ci] (ainda não publicado). Severino também mostrou "não reconheci o minimapa": o layout
+  dele tem o minimapa em ~x1725-1830, y25-135; ele precisa marcar a região Minimap em Settings → Posições.
 - Compatibilidade: o usuário está salvando rotas do CaveBot (`rookbot_dados/rotas/*.json`) e configs de
   personagem; versões novas têm que continuar lendo esses arquivos (não mudar o formato sem converter).
 - Pedir print real de um check (cor e se aparece no Server Log/tela) para confirmar o alarme.
