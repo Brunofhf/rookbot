@@ -87,6 +87,14 @@ Actions (Releases) e peça o resultado.
 ## Pendências
 - Pedir print real de um check (cor e se aparece no Server Log/tela) para confirmar o alarme.
 - Se o modo minimizado não funcionar no Qt, sugerir deixar o jogo atrás (não minimizado).
+- Ideia do usuário (9/12, só anotar): modo de ataque no Targeting por criatura ou geral: **Chase** (segue o
+  alvo), **Stand** (fica parado; bom para não puxar respawn) e **Kite/andando** (ataca andando, mantendo
+  distância; bom para caçar com flechas). Chase/Stand: o cliente já tem esses botões (clicar neles ou atalho).
+  Kite: precisa achar o monstro na tela do jogo e dar passos para longe; mais trabalhoso.
+- Relato 9/12 (v0.9): parou de atacar um crocodilo e não voltou sozinho. Usuário vai mandar print se
+  repetir. Suspeita no código: em `Motor._ataque`, depois de um clique sem quadrado vermelho, se a Battle List
+  continua igual (`sig_antes == assinatura`) ele só avisa e retorna, e nunca limpa `self._clique` → não
+  clica de novo enquanto a lista não mudar. Corrigir: tentar de novo a cada ~3 s.
 - Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes, Food (item na barra) e Spells (rune maker adori min vis) funcionando;
   dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
