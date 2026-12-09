@@ -101,6 +101,15 @@ Actions (Releases) e peça o resultado.
   usa quando já vê o quadrado vermelho (atacando). O jogo tem ~2 s de exhausted para runa ("You are
   exhausted." apareceu no print 26). Ideias: padrão 1000-1200 ms e tentar de novo logo se não foi
   (medir pelo cooldown da barra: slot escurecido = usou); usar a runa já no mesmo passo do clique de ataque.
+- 9/12 (print 28.png): "o tempo não bate" (runa com Delay 1000; cd real da runa no servidor = 3 s, a barra
+  mostra "3.3"). Causa provável: o bot não sabe se a runa saiu; clica no exhausted, conta como usado e espera
+  o Delay de novo → intervalo real vira múltiplo do Delay acima do cd (ex.: 1 s → ~4 s; 3 s → até 6 s).
+  Plano: usar o próprio slot como relógio: no lugar conhecido, ícone nítido (match exato) = pronto → usa;
+  escurecido/"3.3" = esperando. Delay vira só mínimo (~0,5 s anti-duplo-clique). Mesma ideia para magia que
+  estiver na barra. Também: laço por personagem demora ~0,3 s (minimapa ~0,15 s por volta mesmo com o
+  CaveBot desligado) → localizar só com gravador/CaveBot ligado ou a cada 1 s; mostrar tempo do laço.
+  Usuário disse "não só na runa": perguntar qual outro (utani hur saiu 2x em 23:45 — índice da regra muda
+  ao mover com ▲/▼ e `_t["spell{i}"]` fica trocado; chavear o tempo pela regra, não pelo índice).
 - Compatibilidade: o usuário está salvando rotas do CaveBot (`rookbot_dados/rotas/*.json`) e configs de
   personagem; versões novas têm que continuar lendo esses arquivos (não mudar o formato sem converter).
 - Pedir print real de um check (cor e se aparece no Server Log/tela) para confirmar o alarme.
