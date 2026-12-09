@@ -90,7 +90,15 @@ Actions (Releases) e peça o resultado.
   de fome nas condições. Pedir print PNG (Save print for Claude).
 - CaveBot no Pondox mostrou "Pos: ?" (print images/16.webp, layout com minimapa em ~x1735-1840, y0-80 da
   captura recortada). Conferir região minimapa com print PNG.
-- Crocodile depois passou a ser atacado (21 mortos no print 16).
+- Crocodile foi atacado na mão pelo usuário. CAUSA achada: na Battle List do Rookzera os nomes aparecem
+  VERDES (print 16), e `vision.assinatura_nome` só aceita pixels claros SEM cor (saturação < 40) → máscara
+  vazia/errada → vira "desconhecido". Corrigir: máscara do texto por brilho (canal máximo alto) sem exigir
+  cinza. Conferir com print PNG da Battle List. Nomes cinza (Naji/Draeven no print 3) também têm que funcionar.
+- Runa: aviso "Não achei 'light magic missile rune'" mas ela é usada (slot com tecla 4). Provável: durante o
+  cooldown o slot fica escuro com "1.4" por cima e a imagem não bate. Corrigir: não avisar se o lugar já é
+  conhecido / tolerar o escurecido do cooldown.
+- "All Creatures" já funciona como "todos menos os com ✘" para monstros reconhecidos; explicar. O botão
+  "✔/✘" também vira quadrado (mesmo problema de símbolo do ↻).
 - Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes, Food (item na barra) e Spells (rune maker adori min vis) funcionando;
   dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
