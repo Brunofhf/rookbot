@@ -95,6 +95,11 @@ Actions (Releases) e peça o resultado.
   repetir. Suspeita no código: em `Motor._ataque`, depois de um clique sem quadrado vermelho, se a Battle List
   continua igual (`sig_antes == assinatura`) ele só avisa e retorna, e nunca limpa `self._clique` → não
   clica de novo enquanto a lista não mudar. Corrigir: tentar de novo a cada ~3 s.
+  CONFIRMADO pelo usuário (print 23.webp): aviso "Cliquei mas não vi o quadrado vermelho" e o Pondox parado
+  com crocodilos em volta. Corrigir na próxima versão.
+- Spell por tempo (utani hur a cada 60 s): já funciona com Delay 60000 ms + MP >= 60 pontos; o problema era
+  "Max mana" errado (Pondox = 180, não 175). Ideia: ler o "148/180" da barra de mana e preencher sozinho;
+  mostrar Delay em segundos.
 - Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes, Food (item na barra) e Spells (rune maker adori min vis) funcionando;
   dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
