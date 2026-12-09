@@ -105,6 +105,13 @@ Actions (Releases) e peça o resultado.
   um cast e a mana voltar ao valor; ou campo "a cada X s") e comida por minutos; cura/ataque/cavebot
   desligados. Testar se PostMessage (WM_CHAR + Enter) funciona na janela do Qt minimizada.
   Lembrar: "Clicar com o jogo atrás" marcado, senão clicar no item traz a janela para frente e rouba o foco.
+- Dados do usuário recebidos (rookbot_dados.zip, 9/12; em scratchpad/dados_user, sem token do Telegram):
+  print PNG sem perda 1920x1009 (Battle List: Rat + 6 Crocodile com nomes CINZA 192,192,192; Skills com
+  "Food 00:19"; minimapa → posição (32050, 32241, 9) achada, nota 214), rota Crocodile.json (31 waypoints, z9).
+  No Linux (DejaVu) o Crocodile desse print é reconhecido (0.995); Rat não. No Windows falhou — fontes do
+  Windows ≠ fonte do jogo. Ideia forte: aprender os glifos da FONTE DO JOGO (bitmap fixo) de prints reais
+  (Battle List, Bestiary Tracker, rótulos da Skills/Hunt Analyser) e montar o nome letra a letra → máscara
+  exata para os 857 nomes. Máscara do nome por brilho (aceitar nome verde do print 16).
 - Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes, Food (item na barra) e Spells (rune maker adori min vis) funcionando;
   dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
