@@ -110,6 +110,9 @@ Actions (Releases) e peça o resultado.
   CaveBot desligado) → localizar só com gravador/CaveBot ligado ou a cada 1 s; mostrar tempo do laço.
   Usuário disse "não só na runa": perguntar qual outro (utani hur saiu 2x em 23:45 — índice da regra muda
   ao mover com ▲/▼ e `_t["spell{i}"]` fica trocado; chavear o tempo pela regra, não pelo índice).
+  Resposta: foi o **utani hur** (Delay 60 s): saiu 2x em 23:45 e depois ficou 6 min sem sair (23:47→23:53).
+  Fazer: tempo por regra (id fixo), mostrar na lista "próxima em Xs" ou o motivo de não usar (mana abaixo,
+  esperando Delay, alarme), e conferir se o texto digitado chegou (linha "Pondox [26]: utani hur" no chat).
 - Compatibilidade: o usuário está salvando rotas do CaveBot (`rookbot_dados/rotas/*.json`) e configs de
   personagem; versões novas têm que continuar lendo esses arquivos (não mudar o formato sem converter).
 - Pedir print real de um check (cor e se aparece no Server Log/tela) para confirmar o alarme.
