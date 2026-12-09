@@ -76,4 +76,5 @@ Actions (Releases) e peça o resultado.
   nota robusta.
 - Botões "↻" e "▲▼" aparecem como quadrado no Windows (Verdana não tem esses símbolos): desenhar o símbolo
   ou usar a fonte Segoe UI Symbol.
+- Testado pelo usuário na v0.8 (9/12): Healing, Targeting e Runes funcionando no jogo.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
