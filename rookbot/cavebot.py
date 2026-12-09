@@ -113,15 +113,39 @@ class CaveBot:
             self.m.mapa.carregar()  # relê a cada minuto (o jogo salva o que você explora)
         pos, info = self.m.mapa.localizar(img, self.m.cfg["regioes"]["minimapa"], self.pos)
         if pos is None:
+            pos, info = self._procurar_minimapa(img, info)
+        if pos is None:
             self.info = None
-            self.aviso = f"Posição: {info}"
+            self.aviso = (f"Não sei onde você está ({info}). Deixe o minimapa aberto; se não resolver, "
+                          f"marque o Minimap em Settings → Posições.")
             return None
-        if self.aviso.startswith("Posição:"):
+        if self.aviso.startswith("Não sei onde"):
             self.aviso = ""
+        if "minimapa" in self.m.avisos and time.monotonic() - getattr(self, "_procurou", 0) > 15:
+            self.m.avisos.pop("minimapa", None)
         self.pos, self.info = pos, info
         if pos != self._mov[0]:
             self._mov = (pos, time.monotonic())
         return pos
+
+    def _procurar_minimapa(self, img, motivo):
+        """O minimapa não está onde o bot olha (outro layout): procura sozinho na tela, no máx. a cada 5 s."""
+        agora = time.monotonic()
+        if agora - getattr(self, "_procurou", -1e9) < 5:
+            return None, motivo
+        self._procurou = agora
+        from . import vision
+        reg = vision.achar_minimapa(img)
+        atual = self.m.cfg["regioes"]["minimapa"]
+        if not reg or all(abs(a - b) <= 2 for a, b in zip(reg, atual)):
+            return None, motivo
+        pos, info = self.m.mapa.localizar(img, reg, self.pos)
+        if pos is None:
+            return None, motivo
+        self.m.cfg["regioes"]["minimapa"] = reg  # achou: guarda para as próximas vezes
+        self.m.salvar()
+        self.m.avisos["minimapa"] = "Achei o minimapa sozinho (posição salva)."
+        return pos, info
 
     # ------------------------------------------------------------- gravação ---
     def gravar(self, pos):

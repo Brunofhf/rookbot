@@ -136,12 +136,16 @@ def parecido(m1, m2):
 
 
 def esta_atacando(img, entrada):
-    """A criatura atacada ganha um quadrado vermelho em volta do ícone."""
+    """A criatura atacada ganha um quadrado vermelho em volta do ícone.
+
+    No Rookzera o vermelho é escuro (~145, 45, 45), não o vermelho vivo do Tibia original.
+    """
     a = _recorte(img, entrada["icone"])
     if a is None:
         return False
+    a = a.astype(np.int16)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
-    verm = (r > 170) & (g < 90) & (b < 90)
+    verm = (r > 110) & (r - np.maximum(g, b) > 55)
     # quadrado = linhas retas: procura uma coluna e uma linha quase todas vermelhas
     col = (verm.mean(axis=0) > 0.6).any()
     lin = (verm.mean(axis=1) > 0.6).any()
@@ -253,14 +257,14 @@ def achar_rotulo(img, texto, reg=None):
     return x + 1 + dx, y + 1 + dy, mo[0].shape[1] - 2, mo[0].shape[0] - 2
 
 
-def ler_numero(img, x0, y0, x1, y1):
+def ler_numero(img, x0, y0, x1, y1, branco=False, letras="0123456789:"):
     """Lê dígitos e ':' (fonte do jogo) na faixa; devolve o texto ou None."""
     from .fonte import fonte
     f = fonte()
     a = img[max(0, y0):y1, max(0, x0):x1]
     if a.size == 0:
         return None
-    m = mascara_clara(a)
+    m = a.min(axis=-1) >= 180 if branco else mascara_clara(a)
     rows = np.where(m.any(axis=1))[0]
     if rows.size == 0:
         return None
@@ -275,7 +279,7 @@ def ler_numero(img, x0, y0, x1, y1):
         r = np.where(sub.any(axis=1))[0]
         bm = sub[r[0]:r[-1] + 1]
         achou = None
-        for c in "0123456789:":
+        for c in letras:
             gl = f.glifos.get(c)
             if gl is not None and gl[0].shape == bm.shape and np.array_equal(gl[0], bm):
                 achou = c
@@ -299,3 +303,70 @@ def tempo_comida(img, lugar):
     if not mm or len(ss) != 2:
         return None
     return int(mm) * 60 + int(ss)
+
+
+# ------------------------------------------------------ números das barras ---
+def ler_barra(img, reg):
+    """(atual, máximo) do texto '148/180' escrito no meio da barra de vida/mana, ou None."""
+    if not reg:
+        return None
+    x0, y0, x1, y1 = reg
+    t = ler_numero(img, x0, y0 - 3, x1 + 1, y1 + 4, branco=True, letras="0123456789/")
+    if not t or t.count("/") != 1:
+        return None
+    a, b = t.split("/")
+    if not a or not b:
+        return None
+    a, b = int(a), int(b)
+    return (a, b) if 0 <= a <= b and b > 0 else None
+
+
+# ------------------------------------------------------ achar o minimapa ---
+def achar_minimapa(img):
+    """Região [x0, y0, x1, y1] do minimapa, procurada sozinha.
+
+    O minimapa usa só as cores do mapa do Tibia (cada canal múltiplo de 51) e é um
+    quadrado de ~100 px no lado direito da tela. Procura o maior bloco quadrado assim.
+    """
+    h, w = img.shape[:2]
+    x_ini = w // 2
+    a = img[:, x_ini:].astype(np.int16)
+    pal = ((a % 51) == 0).all(axis=-1)               # preto (não explorado) também é do mapa
+    cor = pal & (a.max(axis=-1) - a.min(axis=-1) > 0)  # chão/parede coloridos
+    ok = pal
+    B = 8
+    hh, ww = (ok.shape[0] // B) * B, (ok.shape[1] // B) * B
+    blocos = ok[:hh, :ww].reshape(hh // B, B, ww // B, B).mean(axis=(1, 3)) > 0.9
+    corb = cor[:hh, :ww].reshape(hh // B, B, ww // B, B).mean(axis=(1, 3))
+    # maior quadrado de blocos cheios terminando em cada bloco (programação dinâmica)
+    d = np.zeros(blocos.shape, np.int32)
+    for i in range(blocos.shape[0]):
+        for j in range(blocos.shape[1]):
+            if blocos[i, j]:
+                d[i, j] = 1 + (min(d[i - 1, j], d[i, j - 1], d[i - 1, j - 1]) if i and j else 0)
+    melhor = None
+    for i, j in zip(*np.where(d >= 8)):
+        n = min(int(d[i, j]), 34)  # minimapa: ~64 a ~270 px
+        c = corb[i - n + 1:i + 1, j - n + 1:j + 1].mean()
+        if c >= 0.04 and (melhor is None or (n, c) > melhor[0]):
+            melhor = ((n, c), i, j, n)
+    if melhor is None:
+        return None
+    _, i, j, n = melhor
+    y1, x1 = (i + 1) * B, (j + 1) * B
+    y0, x0 = y1 - n * B, x1 - n * B
+    # cresce até a borda real (pixels de paleta) em cada lado
+    def cheio_l(xx):
+        return ok[y0:y1, xx].mean() > 0.9
+
+    def cheio_c(yy):
+        return ok[yy, x0:x1].mean() > 0.9
+    while x0 > 0 and cheio_l(x0 - 1):
+        x0 -= 1
+    while x1 < ok.shape[1] and cheio_l(x1):
+        x1 += 1
+    while y0 > 0 and cheio_c(y0 - 1):
+        y0 -= 1
+    while y1 < ok.shape[0] and cheio_c(y1):
+        y1 += 1
+    return [int(x0 + x_ini), int(y0), int(x1 - 1 + x_ini), int(y1 - 1)]

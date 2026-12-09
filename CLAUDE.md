@@ -84,6 +84,27 @@ Actions (Releases) e peça o resultado.
   ("F12", "100"). Símbolos ↻ ▲ ▼ ✔ ✘ dos botões com a Segoe UI Symbol.
   Pedido 9/12 que motivou: Severino parou de runar quando o usuário trocou o personagem na lista do bot.
 
+- v0.10 (9-10/12/2026), pedido "faz as alterações + varredura, deixa o mais pro possível":
+  **Quadrado do ataque** no Rookzera é vermelho ESCURO (~145,45,45; prints 26/29) e o bot procurava r>170 →
+  nunca via o ataque ("Cliquei mas não vi..." e runa falhando). `esta_atacando`: r>110 e r-max(g,b)>55.
+  Clique de ataque que não pegou: tenta de novo a cada ~2,5 s (aviso só depois de 3 falhas).
+  **Barra como relógio**: `Achador.estado` → "pronto" (ícone nítido) / "espera" (escurecido, cooldown) /
+  None; item em cooldown não é clicado; depois de usar, `_conferir_usos` vê se escureceu em 1,2 s, senão
+  libera tentar de novo. Delay vira tempo mínimo (padrão runa 0,5 s), editado em SEGUNDOS (guarda ms).
+  Simulação com cd 3 s: runa a cada ~3,0 s, primeiro clique falho refeito em 0,6 s.
+  **Tempo por regra** (`id(r)`), não pelo índice (▲/▼ trocava os tempos: utani hur 2x em 23:45).
+  Coluna **Now** nas listas (pronta / em X s / mana N / cooldown na barra / sem alvo / não achei na barra).
+  **Números da barra** ("148/180", fonte do jogo, texto branco): mana em pontos de verdade e Max mana
+  preenchido sozinho. **Minimapa achado sozinho** (`vision.achar_minimapa`: maior quadrado de cores da
+  paleta do mapa, múltiplos de 51, na metade direita; testado no print e com o minimapa mudado de lugar);
+  o CaveBot tenta quando perde a posição (a cada 5 s) e salva a região. Aviso claro do gravador sem posição.
+  Posição pelo minimapa só a cada 1 s quando CaveBot/gravador desligados (laço mais leve); aviso "Bot lento"
+  se a volta passar de 0,6 s. Título da seção mostra o personagem ("Targeting — Severino").
+  Dwarf: espaçamento por letra + quadrado vermelho fora da máscara do nome (já descrito abaixo).
+  Ficou para depois: Nearest (paliativo: Battle List do cliente ordenada por distância), Chase/Stand (o
+  cliente já guarda o modo; dá para escolher lá), Kite, rota automática pelo minimapa (usuário concordou
+  que o gravador bom basta).
+
 ## Pendências
 - 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a
   fonte usava o vão padrão do r → agora cada letra tem "depois" (lado direito) e "esq" (lado esquerdo; f e t

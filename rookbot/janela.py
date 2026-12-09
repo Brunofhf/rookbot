@@ -319,11 +319,14 @@ class Janela:
     def _mostrar(self, chave):
         self._secao = chave
         self._encher_cave = None
+        self._ao_vivo = None
         for c, b in self.bt_secao.items():
             b.selecionar(c == chave)
         for w in self.area.winfo_children():
             w.destroy()
         nome = dict((c, n) for c, n, _ in SECOES)[chave]
+        if self.m.personagem:  # deixa claro de quem é a configuração aberta
+            nome = f"{nome} — {self.m.personagem}"
         icone = dict((c, i) for c, _, i in SECOES)[chave]
         estilo.barra_titulo(self.area, nome, self._icone_pil(icone, 16)).pack(fill="x")
         corpo = tk.Frame(self.area, bg=PEDRA)
@@ -348,12 +351,14 @@ class Janela:
         moldura = painel(pai)
         moldura.pack(fill="both", expand=True)
         caixa = moldura.dentro
-        tv = ttk.Treeview(caixa, style="T.Treeview", columns=("cond",), show="tree headings", height=altura,
-                          selectmode="browse")
+        tv = ttk.Treeview(caixa, style="T.Treeview", columns=("cond", "agora"), show="tree headings",
+                          height=altura, selectmode="browse")
         tv.heading("#0", text="Action", anchor="w")
         tv.heading("cond", text="Condition", anchor="w")
-        tv.column("#0", width=200, minwidth=80, stretch=True)
+        tv.heading("agora", text="Now", anchor="w")
+        tv.column("#0", width=170, minwidth=80, stretch=True)
         tv.column("cond", width=110, minwidth=60, stretch=False)
+        tv.column("agora", width=110, minwidth=50, stretch=False)
         sb = ttk.Scrollbar(caixa, orient="vertical", command=tv.yview)
         tv.configure(yscrollcommand=sb.set)
         tv.pack(side="left", fill="both", expand=True)
@@ -368,7 +373,8 @@ class Janela:
                     self._foto("spellbook", 32) if a["tipo"] == "magia" else "")
                 marca = "✔ " if r["ativo"] else "✘ "
                 tv.insert("", "end", iid=str(i), text=" " + marca + config.descrever_acao(a), image=img,
-                          values=(self._condicao(r, tipo),), tags=() if r["ativo"] else ("off",))
+                          values=(self._condicao(r, tipo), ""), tags=() if r["ativo"] else ("off",))
+        self._ao_vivo = (tv, regras)
 
         def sel():
             s = tv.selection()
@@ -428,9 +434,9 @@ class Janela:
         if tipo == "healing":
             return f"{r['cond']} {r['op']} {r['valor']}%"
         if tipo == "spells":
-            return f"MP {r['op']} {r['valor']}{'%' if r['unidade'] == '%' else ''}"
+            return f"MP {r['op']} {r['valor']}{'%' if r['unidade'] == '%' else ''} · {r['espera_ms'] / 1000:g}s"
         if tipo == "runes":
-            return f"attacking · {r['espera_ms']} ms"
+            return f"attacking · {r['espera_ms'] / 1000:g}s"
         return ""
 
     @staticmethod
@@ -442,7 +448,7 @@ class Janela:
             return {"ativo": True, "cond": "MP", "op": ">=", "valor": 100, "unidade": "pontos",
                     "acao": config.acao("magia", texto="adori min vis"), "espera_ms": 2000}
         if tipo == "runes":
-            return {"ativo": True, "acao": config.acao("item", "light magic missile rune"), "espera_ms": 2000}
+            return {"ativo": True, "acao": config.acao("item", "light magic missile rune"), "espera_ms": 500}
         return {"ativo": True, "acao": config.acao("item", "ham")}
 
     def _sec_healing(self, f):
@@ -470,7 +476,7 @@ class Janela:
         lin.pack(side="bottom", fill="x", pady=(6, 0))
         rotulo(lin, "Max mana:").pack(side="left")
         self._numero(lin, self.m.cfg["spells"], "mana_max", 6).pack(side="left", padx=4)
-        rotulo(lin, "(o 2º número da barra: 44/175 → 175)", APAGADO, F_PEQ).pack(side="left")
+        rotulo(lin, "(lido sozinho da barra de mana)", APAGADO, F_PEQ).pack(side="left")
         lin2 = tk.Frame(f, bg=PEDRA)
         lin2.pack(side="bottom", fill="x", pady=(4, 0), before=lin)
         rotulo(lin2, "Minimized: every").pack(side="left")
@@ -480,8 +486,8 @@ class Janela:
 
     def _sec_runes(self, f):
         self._rodape(f, "runes")
-        rotulo(f, "Enquanto você ataca um alvo, usa a runa nele, espera o tempo e usa de novo. "
-                  "Na barra de ações a runa tem que estar como 'Use on target'.",
+        rotulo(f, "Enquanto você ataca, usa a runa assim que ela sai do cooldown na barra de ações "
+                  "(Delay = tempo mínimo; 0.5 s é bom). Na barra a runa tem que estar como 'Use on target'.",
                APAGADO, F_PEQ, justify="left").pack(side="bottom", anchor="w", fill="x")
         self._lista_regras(f, self.m.cfg["runes"]["regras"], "runes", 4)
 
@@ -922,6 +928,8 @@ class Janela:
         linhas = [problema] if problema else []
         linhas.append("✔ " + "  ✔ ".join(ativos) if ativos else "nada ligado")
         linhas += list(self.m.avisos.values())
+        if (st.get("laco") or 0) > 0.6:
+            linhas.append(f"Bot lento: {st['laco']:.1f} s por volta (feche janelas pesadas / use um personagem só)")
         outros = [n for n, m in self.motores.items() if m is not self.m and m.ligado]
         if outros:
             linhas.append("Também rodando: " + ", ".join(outros))
@@ -954,6 +962,14 @@ class Janela:
                     self._v_grava.set(self.m.cfg["cavebot"]["gravando"])
             except tk.TclError:
                 pass
+        if getattr(self, "_ao_vivo", None):  # coluna "Now": próxima em X s / mana baixa / esperando a runa
+            tv, regras = self._ao_vivo
+            try:
+                for i, r in enumerate(regras):
+                    if tv.exists(str(i)):
+                        tv.set(str(i), "agora", self.m.info_regras.get(id(r), "") if r["ativo"] else "")
+            except tk.TclError:
+                self._ao_vivo = None
         if self.m.novidades:
             self.m.novidades = False
             if self._secao == "targeting" and getattr(self, "_encher_criaturas", None):
@@ -1107,10 +1123,10 @@ class Editor:
             rotulo(g, "Delay:").grid(row=lin, column=0, sticky="e", pady=3)
             d = tk.Frame(g, bg=PEDRA)
             d.grid(row=lin, column=1, sticky="w")
-            self.espera = tk.StringVar(value=str(self.r["espera_ms"]))
-            ttk.Spinbox(d, from_=100, to=600000, increment=100, width=7, textvariable=self.espera,
+            self.espera = tk.StringVar(value=f"{self.r['espera_ms'] / 1000:g}")
+            ttk.Spinbox(d, from_=0, to=600, increment=0.5, width=6, textvariable=self.espera,
                         style="T.TSpinbox", font=F).pack(side="left")
-            rotulo(d, "ms").pack(side="left", padx=3)
+            rotulo(d, "s (tempo mínimo entre um uso e outro)", APAGADO, F_PEQ).pack(side="left", padx=3)
             lin += 1
 
         self.dica = rotulo(g, "", APAGADO, F_PEQ, wraplength=330, justify="left")
@@ -1161,7 +1177,7 @@ class Editor:
             if self.tipo == "spells":
                 r["unidade"] = self.unidade.get()
             if "espera_ms" in r:
-                r["espera_ms"] = int(float(self.espera.get()))
+                r["espera_ms"] = int(round(float(self.espera.get().replace(",", ".")) * 1000))
         except ValueError:
             messagebox.showwarning("Rookbot", "Número inválido.", parent=self.top)
             return

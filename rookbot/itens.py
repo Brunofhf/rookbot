@@ -90,6 +90,30 @@ class Achador:
         d = img[y:y + 32, x:x + 32].astype(np.int32) - rgba[..., :3].astype(np.int32)
         return float((d[m] ** 2).sum()) / max(1, m.sum() * 3)
 
+    def estado(self, img, nome, regiao=None, so_lugar=False):
+        """("pronto", centro) se o ícone está nítido na barra; ("espera", centro) se o lugar é conhecido
+        mas o ícone está escurecido (cooldown, "3.3" por cima); (None, None) se não achou.
+        so_lugar=True: só olha o lugar já conhecido (rápido), sem procurar na barra toda."""
+        ims = imagens(nome)
+        if not ims or img is None:
+            return None, None
+        if nome in self.onde:
+            x, y = self.onde[nome]
+            if min(self._nota(img, x, y, r) for r in ims) <= LIMITE or \
+                    min(self._nota(img, x, y, r, True) for r in ims) <= LIMITE:
+                self.visto[nome] = time.monotonic()
+                return "pronto", (x + 16, y + 16)
+            if so_lugar or time.monotonic() - self.visto.get(nome, -1e9) < 45:
+                return "espera", (x + 16, y + 16)
+        if so_lugar:
+            return None, None
+        pos = self.achar(img, nome, regiao)
+        if pos is None:
+            return None, None
+        if time.monotonic() - self.visto.get(nome, -1e9) < 0.05:
+            return "pronto", pos
+        return "espera", pos
+
     def achar(self, img, nome, regiao=None):
         """Centro (x, y) do item na tela, ou None."""
         ims = imagens(nome)

@@ -44,7 +44,10 @@ class Motor:
         self._ocupado = False         # tem monstro para matar
         self._lugar_food = None       # onde está o "Food" da janela Skills
         self._comendo = None          # comendo até encher
-        self._casts = {}              # magia -> intervalos vistos (para o modo minimizado)
+        self._casts = {}              # regra -> intervalos vistos (para o modo minimizado)
+        self.info_regras = {}         # id da regra -> "pronta" / "em 42 s" / "mana 40 < 60" (coluna Now)
+        self._conferir = {}           # chave -> (hora do uso, item): confere se a barra escureceu
+        self._lento = 0.0             # tempo da última volta do laço
 
     # --------------------------------------------------------- controle ---
     def escolher(self, hwnd, personagem):
@@ -61,6 +64,8 @@ class Motor:
             self._t.clear()
             self._lugar_food = self._comendo = None
             self._casts = {}
+            self.info_regras = {}
+            self._conferir = {}
             self.achador = itens.Achador()
             self.cave.reiniciar()
             self.cave._pasta_lida = None
@@ -193,6 +198,7 @@ class Motor:
                 self._passo()
             except Exception as e:  # nunca deixa o bot morrer por um erro bobo
                 self.status = {"msg": f"Erro: {e!r}"}
+            self._lento = time.perf_counter() - t0
             time.sleep(max(0.0, PERIODO - (time.perf_counter() - t0)))
 
     def _pronto(self, chave, segundos, marcar=True):
@@ -208,11 +214,13 @@ class Motor:
         """Faz a ação. Devolve True se conseguiu."""
         hwnd = self.hwnd
         if acao["tipo"] == "item":
-            pos = self.achador.achar(img, acao["item"], self.cfg["regioes"].get("barra"))
+            estado, pos = self.achador.estado(img, acao["item"], self.cfg["regioes"].get("barra"))
             if not pos:
                 self.avisos[modulo] = f"Não achei '{acao['item']}' na barra de ações"
                 return False
             self.avisos.pop(modulo, None)
+            if estado == "espera":  # escurecido na barra (cooldown): clicar agora só dá "exhausted"
+                return False
             win.clique(hwnd, *pos, trazer_para_frente=not self.cfg["targeting"]["clicar_atras"])
             return True
         if acao["tipo"] == "magia":
@@ -232,12 +240,50 @@ class Motor:
             return True
         return self.usar(None, acao, "spells")
 
+    def _regra_pronta(self, chave, r, img=None):
+        """Delay da regra já passou? Se a ação é item da barra, também tem que estar sem cooldown.
+        Atualiza a coluna Now."""
+        falta = r["espera_ms"] / 1000 - (time.monotonic() - self._t.get(chave, -1e9))
+        if falta > 0:
+            self.info_regras[id(r)] = f"em {falta:.0f} s" if falta >= 1 else "já já"
+            return False
+        a = r["acao"]
+        if img is not None and a["tipo"] == "item":
+            estado, pos = self.achador.estado(img, a["item"], self.cfg["regioes"].get("barra"))
+            if estado == "espera":
+                self.info_regras[id(r)] = "cooldown na barra"
+                return False
+            if pos is None:
+                self.info_regras[id(r)] = "não achei na barra"
+                return False
+        self.info_regras[id(r)] = "pronta"
+        return True
+
+    def _usou(self, chave, r):
+        """Marca o uso; se for item, confere em 1 s se a barra escureceu (senão tenta de novo)."""
+        agora = time.monotonic()
+        self._t[chave] = agora
+        if r["acao"]["tipo"] == "item":
+            self._conferir[chave] = (agora, r["acao"]["item"])
+
+    def _conferir_usos(self, img):
+        """Item clicado que não entrou em cooldown em ~1,2 s: o clique não pegou → libera tentar de novo."""
+        agora = time.monotonic()
+        for chave, (hora, item) in list(self._conferir.items()):
+            estado, _ = self.achador.estado(img, item, self.cfg["regioes"].get("barra"), so_lugar=True)
+            if estado == "espera":
+                del self._conferir[chave]
+            elif agora - hora > 1.2:
+                del self._conferir[chave]
+                if estado == "pronto":
+                    self._t.pop(chave, None)
+
     def _intervalo_magia(self, i):
         """Segundos entre uma magia e outra: o campo da tela, ou o aprendido com o jogo visível."""
         fixo = self.cfg["spells"].get("minimizado_seg") or 0
         if fixo > 0:
             return fixo
-        hist = sorted(self._casts.get(i, []))
+        hist = sorted(self._casts.get(id(i), []))
         return hist[len(hist) // 2] if len(hist) >= 2 else None
 
     def _minimizado(self):
@@ -248,13 +294,13 @@ class Motor:
             for i, r in enumerate(self.cfg["spells"]["regras"]):
                 if not r["ativo"]:
                     continue
-                seg = self._intervalo_magia(i)
+                seg = self._intervalo_magia(r)
                 if seg is None:
                     partes.append("magia: falta aprender o tempo (deixe o jogo visível uns minutos "
                                   "ou preencha 'Minimized: every X s')")
                     break
-                if self._pronto(f"spell{i}", seg, False) and self._usar_cego(r["acao"]):
-                    self._t[f"spell{i}"] = time.monotonic()
+                if self._pronto(f"spell{id(r)}", seg, False) and self._usar_cego(r["acao"]):
+                    self._t[f"spell{id(r)}"] = time.monotonic()
                 partes.append(f"magia a cada {int(seg)} s")
                 break
         if lig["food"]:
@@ -305,7 +351,14 @@ class Motor:
                 self.ja_respondi()
         self._check_antes = (verm, branco)
 
-        self.status = {"vida": vida, "mana": mana, "battle": len(battle),
+        # números escritos nas barras ("148/180"): mana em pontos de verdade e Max mana sozinho
+        lida = vision.ler_barra(img, reg["mana"])
+        mana_pts = lida[0] if lida else None
+        if lida and cfg["spells"].get("mana_max") != lida[1]:
+            cfg["spells"]["mana_max"] = lida[1]
+            self.salvar()
+        self._conferir_usos(img)
+        self.status = {"vida": vida, "mana": mana, "battle": len(battle), "mana_pts": mana_pts,
                        "msg": "ALARME: responda o !check" if self.alarme else
                               ("Bot ligado" if self.ligado else "Bot desligado")}
         lig = cfg["ligado"]
@@ -313,10 +366,21 @@ class Motor:
         # CaveBot: posição pelo minimapa; o gravador funciona mesmo com o bot desligado
         cv = cfg["cavebot"]
         pos_antes = self.cave.pos
-        pos = self.cave.atualizar_posicao(img)
+        precisa = cv.get("gravando") or (lig.get("cavebot") and self.ligado)
+        if precisa or self._pronto("pos_tela", 1.0):  # sem CaveBot: só para mostrar, 1x por segundo
+            pos = self.cave.atualizar_posicao(img)
+        else:
+            pos = self.cave.pos
         self.status["pos"] = pos
+        self.status["laco"] = self._lento
         if cv.get("gravando"):
             self.cave.gravar(pos)
+            if pos is None:
+                self.avisos["cavebot"] = "Gravador parado: " + self.cave.aviso
+            else:
+                self.avisos.pop("cavebot", None)
+        elif not (lig.get("cavebot") and self.ligado):
+            self.avisos.pop("cavebot", None)
         if not self.ligado:
             return
 
@@ -327,10 +391,12 @@ class Motor:
                 valor = vida if r["cond"] == "HP" else mana
                 if not r["ativo"] or valor is None or r["cond"] in feito:
                     continue
-                if self._compara(valor, r["op"], r["valor"]) and self._pronto(f"heal{i}", r["espera_ms"] / 1000, False):
-                    if self.usar(img, r["acao"], "healing"):
-                        self._t[f"heal{i}"] = time.monotonic()
-                        feito.add(r["cond"])  # uma cura por barra a cada volta
+                k = f"heal{id(r)}"
+                if not self._compara(valor, r["op"], r["valor"]):
+                    self.info_regras[id(r)] = f"{r['cond']} {valor}%"
+                elif self._regra_pronta(k, r, img) and self.usar(img, r["acao"], "healing"):
+                    self._usou(k, r)
+                    feito.add(r["cond"])  # uma cura por barra a cada volta
 
         # Food
         if lig["food"]:
@@ -342,20 +408,29 @@ class Motor:
         # Spells (treino / runas no maker)
         s = cfg["spells"]
         if lig["spells"] and mana is not None:
-            for i, r in enumerate(s["regras"]):
+            usou = False
+            for r in s["regras"]:
                 if not r["ativo"]:
                     continue
-                valor = mana if r["unidade"] == "%" else mana * s["mana_max"] / 100.0
-                if self._compara(valor, r["op"], r["valor"]) and self._pronto(f"spell{i}", r["espera_ms"] / 1000, False):
-                    if self.usar(img, r["acao"], "spells"):
-                        agora = time.monotonic()
-                        antes = self._t.get(f"spell{i}")
-                        if antes and agora - antes < 900:  # aprende o tempo entre magias (modo minimizado)
-                            h = self._casts.setdefault(i, [])
-                            h.append(agora - antes)
-                            del h[:-15]
-                        self._t[f"spell{i}"] = agora
-                        break
+                if r["unidade"] == "%":
+                    valor = mana
+                else:  # pontos: o número da barra; se não der para ler, pela porcentagem
+                    valor = mana_pts if mana_pts is not None else mana * s["mana_max"] / 100.0
+                k = f"spell{id(r)}"
+                if not self._compara(valor, r["op"], r["valor"]):
+                    self.info_regras[id(r)] = f"mana {valor:.0f}{'%' if r['unidade'] == '%' else ''}"
+                    continue
+                if usou:  # uma magia por volta; as outras esperam a próxima
+                    continue
+                if self._regra_pronta(k, r, img) and self.usar(img, r["acao"], "spells"):
+                    agora = time.monotonic()
+                    antes = self._t.get(k)
+                    if antes and agora - antes < 900:  # aprende o tempo entre magias (modo minimizado)
+                        h = self._casts.setdefault(id(r), [])
+                        h.append(agora - antes)
+                        del h[:-15]
+                    self._usou(k, r)
+                    usou = True
 
         # Targeting + Runes
         self._ocupado = False
@@ -371,8 +446,6 @@ class Motor:
                 self.avisos["cavebot"] = self.cave.aviso
             else:
                 self.avisos.pop("cavebot", None)
-        else:
-            self.avisos.pop("cavebot", None)
 
     # ------------------------------------------------------------ comida ---
     def _comer(self, img, f):
@@ -473,18 +546,27 @@ class Motor:
         assinatura = tuple(ids)
         self.status["monstros"] = sum(1 for i in ids if i)
 
+        if lig["runes"] and not atacando:
+            for r in self.cfg["runes"]["regras"]:
+                if r["ativo"]:
+                    self.info_regras[id(r)] = "sem alvo"
         if atacando:
             self._ocupado = bool(lig["targeting"])
             self.avisos.pop("targeting", None)
             self._clique = None
+            self._falhas = 0
             if lig["runes"]:
-                for i, r in enumerate(self.cfg["runes"]["regras"]):
-                    if r["ativo"] and self._pronto(f"rune{i}", r["espera_ms"] / 1000, False):
-                        if self.usar(img, r["acao"], "runes"):
-                            self._t[f"rune{i}"] = time.monotonic()
-                        break
+                # a barra é o relógio: usa assim que a runa sai do cooldown (Delay = tempo mínimo)
+                for r in self.cfg["runes"]["regras"]:
+                    if not r["ativo"]:
+                        continue
+                    k = f"rune{id(r)}"
+                    if self._regra_pronta(k, r, img) and self.usar(img, r["acao"], "runes"):
+                        self._usou(k, r)
+                    break
             return
         if not lig["targeting"]:
+            self.avisos.pop("targeting", None)
             return
         alvos = [e for e, n in zip(battle, ids) if n and (self.criatura(n) or {}).get("atacar")]
         self._ocupado = bool(alvos)
@@ -494,9 +576,14 @@ class Motor:
             hora, sig_antes = self._clique
             if agora - hora < 1.5:
                 return
-            if sig_antes == assinatura:
-                self.avisos["targeting"] = "Cliquei mas não vi o quadrado vermelho. Mande um print."
+            if sig_antes == assinatura and agora - hora < 2.5:
                 return
+            if sig_antes == assinatura:  # o clique não pegou: tenta de novo (a cada ~2,5 s)
+                self._falhas = getattr(self, "_falhas", 0) + 1
+                if self._falhas >= 3:
+                    self.avisos["targeting"] = "Cliquei 3x e não vi o quadrado vermelho na Battle List."
+            else:
+                self._falhas = 0
             self._clique = None
 
         if t["prioridade"] == "Lowest health":
