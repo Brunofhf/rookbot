@@ -42,8 +42,8 @@ PADRAO = {
         {"ativo": True, "cond": "HP", "op": "<=", "valor": 60,
          "acao": acao("item", "small health potion"), "espera_ms": 1000},
     ],
-    "food": {"minutos": 3, "regras": [{"ativo": True, "acao": acao("item", "ham")}]},
-    "spells": {"mana_max": 175, "regras": [
+    "food": {"modo": "When hungry", "minutos": 3, "regras": [{"ativo": True, "acao": acao("item", "ham")}]},
+    "spells": {"mana_max": 175, "minimizado_seg": 0, "regras": [
         {"ativo": True, "cond": "MP", "op": ">=", "valor": 100, "unidade": "pontos",
          "acao": acao("magia", texto="adori min vis"), "espera_ms": 2000},
     ]},

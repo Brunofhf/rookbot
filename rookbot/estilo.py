@@ -87,19 +87,57 @@ def relevo(img, afundado=False):
     return img
 
 
+SIMBOLOS = set("↻▲▼✔✘")   # a Verdana não tem: vêm da fonte de símbolos do Windows
+_cache_simb = {}
+
+
+def fonte_simbolo(tam=11):
+    tam = px(tam)
+    if tam not in _cache_simb:
+        pasta = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
+        f = None
+        for nome in [os.path.join(pasta, n) for n in ("seguisym.ttf", "segoeuisymbol.ttf", "arialuni.ttf")] \
+                + ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]:
+            try:
+                f = ImageFont.truetype(nome, tam)
+                break
+            except OSError:
+                continue
+        _cache_simb[tam] = f or fonte(tam)
+    return _cache_simb[tam]
+
+
+def _pedacos(texto, tam):
+    """[(trecho, fonte)]: símbolos com a fonte de símbolos, o resto com a normal."""
+    out = []
+    for c in texto:
+        f = fonte_simbolo(tam) if c in SIMBOLOS else fonte(tam)
+        if out and out[-1][1] is f:
+            out[-1][0] += c
+        else:
+            out.append([c, f])
+    return out
+
+
 def escrever(img, x, y, texto, cor, tam=11):
     """Texto com sombra preta, como os rótulos do cliente."""
     d = ImageDraw.Draw(img)
-    f = fonte(tam)
-    d.text((x + 1, y + 1), texto, font=f, fill=(0, 0, 0))
-    d.text((x, y), texto, font=f, fill=cor)
+    base = fonte(tam)
+    for trecho, f in _pedacos(texto, tam):
+        dy = 0
+        if f is not base:  # alinha o símbolo no meio da altura do texto normal
+            dy = (base.getbbox("Ag")[1] + base.getbbox("Ag")[3]) // 2 - (f.getbbox(trecho)[1] + f.getbbox(trecho)[3]) // 2
+        d.text((x + 1, y + dy + 1), trecho, font=f, fill=(0, 0, 0))
+        d.text((x, y + dy), trecho, font=f, fill=cor)
+        x += f.getlength(trecho)
 
 
 def medir(texto, tam=11):
     if not texto:
         return 0, 0
+    larg = sum(f.getlength(t) for t, f in _pedacos(texto, tam))
     l, t, r, b = fonte(tam).getbbox(texto)
-    return r - l, b - t
+    return int(round(larg)), b - t
 
 
 def _rgb(cor):
@@ -202,8 +240,9 @@ class Botao(tk.Label):
             x += iw + esp
         if self._t:
             f = fonte(self._tam)
-            topo = f.getbbox(self._t)[1]
-            y = (h - th) // 2 - topo + desl
+            tt = "".join("A" if c in SIMBOLOS else c for c in self._t)  # altura pelo texto normal
+            t0, t1 = f.getbbox(tt)[1], f.getbbox(tt)[3]
+            y = (h - (t1 - t0)) // 2 - t0 + desl
             cor = TEXTO_CLARO if (self._sel or self._estado == "hover") and self._cor == TEXTO else self._cor
             escrever(img, x, y, self._t, _rgb(cor), self._tam)
         self._foto = ImageTk.PhotoImage(img)

@@ -164,6 +164,7 @@ class Reconhecedor:
         self._des = {}            # (fonte, texto) -> máscara
         self.fonte = None         # (chave, média) depois de calibrar
         self.pares = []           # (texto, máscara) reconhecidos com certeza
+        self._jogo, self._jogo_n, self._falta = None, None, {}
 
     def adicionar(self, nomes):
         for n in nomes:
@@ -206,8 +207,69 @@ class Reconhecedor:
                             notas[base] = (n, txt)
         return notas
 
+    def _do_jogo(self):
+        """Máscaras montadas com a fonte do jogo: {(altura, largura): [(máscara, nome)]}."""
+        from .fonte import fonte
+        f = fonte()
+        if self._jogo is None or self._jogo_n != (len(self.variantes), f.versao):
+            idx, falta = {}, {}
+            for txt, base in self.variantes.items():
+                m = f.compor(txt)
+                if m is not None:
+                    idx.setdefault(m.shape, []).append((m, base))
+                else:  # tem letra que a fonte ainda não conhece: separa pelo tamanho das palavras
+                    falta.setdefault(tuple(len(w) for w in txt.split()), []).append((txt, base))
+            self._jogo, self._falta = idx, falta
+            self._jogo_n = (len(self.variantes), f.versao)
+        return self._jogo
+
+    def _aprendendo(self, tela):
+        """Nome com letra nova: as letras conhecidas batem e as novas são aprendidas."""
+        from .fonte import fonte
+        f = fonte()
+        gs = f._grupos(tela)
+        tam, n = [], 0
+        for k in range(len(gs)):
+            n += 1
+            if k + 1 == len(gs) or gs[k + 1][0] - gs[k][1] - 1 >= 4:
+                tam.append(n)
+                n = 0
+        achados = {}
+        for txt, base in self._falta.get(tuple(tam), ()):
+            novas = f.casar(txt, tela)
+            if novas is not None:
+                achados.setdefault(base, novas)
+        if len(achados) != 1:
+            return None
+        base, novas = achados.popitem()
+        f.aprender(novas)
+        return base
+
+    def pela_fonte_do_jogo(self, tela):
+        """Compara com os nomes montados letra a letra com a fonte do jogo (exato)."""
+        idx = self._do_jogo()
+        h, w = tela.shape
+        notas = {}
+        for dh in (0, -1, 1):
+            for dw in (0, -1, 1, -2, 2):
+                for m, base in idx.get((h + dh, w + dw), ()):
+                    if dh == 0 and dw == 0 and np.array_equal(m, tela):
+                        return base, 1.0
+                    n = exata(tela, m)
+                    if n > notas.get(base, (-1, ""))[0]:
+                        notas[base] = (n, base)
+        r = _decidir(notas, 0.93, 0.03)
+        if r[0] is None:
+            nome = self._aprendendo(tela)
+            if nome:
+                return nome, 0.99
+        return r
+
     def reconhecer(self, tela):
         """(nome em minúsculo, nota) ou (None, nota)."""
+        nome, n = self.pela_fonte_do_jogo(tela)
+        if nome:
+            return nome, n
         self._preparar()
         if self.fonte:
             fonte = [(k, f) for k, f in self.fontes if k == self.fonte[0]]

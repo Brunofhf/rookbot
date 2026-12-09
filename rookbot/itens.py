@@ -10,6 +10,7 @@ import io
 import json
 import os
 import sys
+import time
 
 import numpy as np
 
@@ -71,12 +72,21 @@ class Achador:
 
     def __init__(self):
         self.onde = {}
+        self.visto = {}   # nome -> última vez que o item foi confirmado no lugar
 
-    def _nota(self, img, x, y, rgba):
+    def _nota(self, img, x, y, rgba, aparar=False):
+        """Erro médio. aparar=True ignora a faixa de cima (tecla 'F12') e a de baixo (quantidade '100'),
+        mas compara o meio do ícone inteiro (é ali que uma runa difere da outra)."""
         h, w = img.shape[:2]
         if x < 0 or y < 0 or x + 32 > w or y + 32 > h:
             return 1e9
         m = _mascara(rgba).astype(bool)
+        if aparar:
+            m = m.copy()
+            m[:9] = False
+            m[23:] = False
+            if m.sum() < 40:
+                return 1e9
         d = img[y:y + 32, x:x + 32].astype(np.int32) - rgba[..., :3].astype(np.int32)
         return float((d[m] ** 2).sum()) / max(1, m.sum() * 3)
 
@@ -88,6 +98,7 @@ class Achador:
         if nome in self.onde:
             x, y = self.onde[nome]
             if min(self._nota(img, x, y, r) for r in ims) <= LIMITE:
+                self.visto[nome] = time.monotonic()
                 return x + 16, y + 16
         import cv2
         x0, y0 = 0, 0
@@ -109,8 +120,16 @@ class Achador:
             nota = mn / (m.sum() * 3)
             if melhor is None or nota < melhor[0]:
                 melhor = (nota, loc[0] + x0, loc[1] + y0)
+        if melhor and melhor[0] > LIMITE:  # confere aparando o que cobre o ícone ("F12", "100")
+            if min(self._nota(img, melhor[1], melhor[2], r, True) for r in ims) <= LIMITE:
+                melhor = (0.0,) + melhor[1:]
         if melhor and melhor[0] <= LIMITE:
             self.onde[nome] = (melhor[1], melhor[2])
+            self.visto[nome] = time.monotonic()
             return melhor[1] + 16, melhor[2] + 16
+        # escurecido pelo tempo de espera (cooldown, "1.4" por cima): o lugar ainda vale por um tempo
+        if nome in self.onde and time.monotonic() - self.visto.get(nome, -1e9) < 45:
+            x, y = self.onde[nome]
+            return x + 16, y + 16
         self.onde.pop(nome, None)
         return None

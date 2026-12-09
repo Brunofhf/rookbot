@@ -63,55 +63,30 @@ Actions (Releases) e peça o resultado.
   ferramenta oficial, a isenção tem que ser feita no servidor pelo dono (Léo), não no bot.
   Cores reais do texto do check ainda não vistas num print do jogo (testado com texto desenhado).
 
-## Pendências para a próxima versão (o usuário está juntando tudo; não publicar antes)
-- Alarme do !check dispara com outras mensagens do servidor (ex.: "Encontrou algum bug? Utilize o Report
-  Cordinate…" vermelha centrada embaixo do personagem; "Cooldown Bosses!", "Daily Reward" laranja nos objetos).
-  Corrigir: só tocar se a frase começar com "Sistema Anti-Bot" (comparar formato das letras). Pedir print
-  real de um check. Prints em `/tmp/.../images/9.png` e `10.png` (podem sumir).
-- Também dispara ao levar dano: sangue vermelho no chão em volta do personagem + números de dano + vários
-  monstros juntos (print images/12.png). Mais um motivo para exigir o texto "Sistema Anti-Bot".
-- Achador não achou "brown mushroom" na barra (F12, quantidade 100): o sprite é o mesmo, mas o texto "F12"
-  (em cima, à esquerda) e o "100" (embaixo, largo) cobrem o ícone; a máscara só tira o canto de baixo à
-  direita. Corrigir: ignorar as linhas de cima (rótulo da tecla) e as de baixo inteiras (quantidade), ou
-  nota robusta. (9/12: no Severino funcionou, slot sem tecla e quantidade 2; o usuário disse que não precisa
-  corrigir. Baixa prioridade: só falha quando "F12"/"100" cobrem o ícone.)
-- Botões "↻" e "▲▼" aparecem como quadrado no Windows (Verdana não tem esses símbolos): desenhar o símbolo
-  ou usar a fonte Segoe UI Symbol.
-- Dois personagens (Pondox caçando + Severino no maker): a lista de personagens só atualiza ao abrir o bot ou
-  no botão ↻ (aparece como quadrado). Fazer: atualizar a lista sozinho a cada poucos segundos; avaliar
-  vários personagens na mesma janela do bot (abas). Hoje dá com dois Rookbot.exe abertos, mas o atalho
-  liga/desliga padrão (Pause) é o mesmo nos dois: avisar para trocar num deles.
-- Crocodile (está no bestiário) não foi reconhecido na Battle List: ficou "ainda não visto" e "Jogadores/NPCs
-  ignorados: 2" (provavelmente os crocodilos). Centipede/Butterfly reconheceu. Investigar com print da
-  Battle List (nota estrita depois de calibrar?). Paliativo: "Ver" → "É monstro".
-- Food novo (pedido 9/12): comer quando estiver com fome e continuar comendo até ficar "full"; repetir.
-  Plano: ler o tempo "Food mm:ss" da janela Skills (região nova "food", dígitos da fonte do jogo aprendidos de
-  um print PNG): 00:00 = com fome → come a cada ~1,5 s até o tempo parar de subir (cheio). Alternativa: ícone
-  de fome nas condições. Pedir print PNG (Save print for Claude).
-- CaveBot no Pondox mostrou "Pos: ?" (print images/16.webp, layout com minimapa em ~x1735-1840, y0-80 da
-  captura recortada). Conferir região minimapa com print PNG.
-- Crocodile foi atacado na mão pelo usuário. CAUSA achada: na Battle List do Rookzera os nomes aparecem
-  VERDES (print 16), e `vision.assinatura_nome` só aceita pixels claros SEM cor (saturação < 40) → máscara
-  vazia/errada → vira "desconhecido". Corrigir: máscara do texto por brilho (canal máximo alto) sem exigir
-  cinza. Conferir com print PNG da Battle List. Nomes cinza (Naji/Draeven no print 3) também têm que funcionar.
-- Runa: aviso "Não achei 'light magic missile rune'" mas ela é usada (slot com tecla 4). Provável: durante o
-  cooldown o slot fica escuro com "1.4" por cima e a imagem não bate. Corrigir: não avisar se o lugar já é
-  conhecido / tolerar o escurecido do cooldown.
-- "All Creatures" já funciona como "todos menos os com ✘" para monstros reconhecidos; explicar. O botão
-  "✔/✘" também vira quadrado (mesmo problema de símbolo do ↻).
-- Maker com o jogo MINIMIZADO (pedido 9/12: um char joga, o outro fica no trainer runando; às vezes invertem).
-  Atrás de outra janela já funciona (PrintWindow). Minimizado o print vem vazio → hoje para ("Jogo minimizado").
-  Plano: "modo minimizado" — sem enxergar, magia por tempo (intervalo aprendido enquanto visível: tempo entre
-  um cast e a mana voltar ao valor; ou campo "a cada X s") e comida por minutos; cura/ataque/cavebot
-  desligados. Testar se PostMessage (WM_CHAR + Enter) funciona na janela do Qt minimizada.
-  Lembrar: "Clicar com o jogo atrás" marcado, senão clicar no item traz a janela para frente e rouba o foco.
-- Dados do usuário recebidos (rookbot_dados.zip, 9/12; em scratchpad/dados_user, sem token do Telegram):
-  print PNG sem perda 1920x1009 (Battle List: Rat + 6 Crocodile com nomes CINZA 192,192,192; Skills com
-  "Food 00:19"; minimapa → posição (32050, 32241, 9) achada, nota 214), rota Crocodile.json (31 waypoints, z9).
-  No Linux (DejaVu) o Crocodile desse print é reconhecido (0.995); Rat não. No Windows falhou — fontes do
-  Windows ≠ fonte do jogo. Ideia forte: aprender os glifos da FONTE DO JOGO (bitmap fixo) de prints reais
-  (Battle List, Bestiary Tracker, rótulos da Skills/Hunt Analyser) e montar o nome letra a letra → máscara
-  exata para os 857 nomes. Máscara do nome por brilho (aceitar nome verde do print 16).
+- v0.9 (9/12/2026): **fonte do jogo** aprendida de um print PNG do usuário (`dados/fonte.json`, script
+  `ferramentas/aprender_fonte.py`; Skills, Hunt Analyser, Battle List e chat usam o mesmo bitmap). `fonte.py`
+  monta qualquer texto pixel a pixel (`compor`); conferido igual ao print (Crocodile, Rat, linha do chat).
+  Letras que faltam (k W O z N Q U q ' Y - J Z j) são aprendidas sozinhas: quando um nome da Battle List
+  bate em todas as letras conhecidas e só um nome do bestiário serve, as novas vão para
+  `rookbot_dados/fonte_aprendida.json`. Battle List: máscara do nome por brilho (aceita nome verde);
+  `Reconhecedor.pela_fonte_do_jogo` primeiro, fontes do Windows depois.
+  **Alarme do !check**: só com a frase VERMELHA "Sistema Anti" (letra a letra, palavras procuradas
+  separadas, anel de 1 px sem a cor em volta) nova no chat ou na tela; a frase BRANCA "Sistema Anti"
+  desliga; Enter/"Já respondi" também. Sai `aviso_check` (falsos alarmes). Testado com texto desenhado na
+  fonte do jogo; cor real ainda não vista num print.
+  **Vários personagens numa janela só**: um `Motor` por personagem, todos rodando; a lista só escolhe qual
+  aparece. Atalhos valem para o personagem com o jogo na frente (senão o mostrado). Lista atualiza a cada 4 s.
+  **Food "When hungry"**: acha o rótulo "Food" (Skills), lê mm:ss; em 00:00 come a cada 1,6 s até o tempo
+  parar de subir. Sem Skills: a cada N min. **Modo minimizado**: magia por tempo (aprendido com o jogo
+  visível ou "Minimized: every X s") e comida a cada N min no último lugar visto; cura/ataque/CaveBot
+  parados. Não testado no Windows se PostMessage funciona com o Qt minimizado.
+  Achador de item: lugar conhecido vale 45 s mesmo escurecido (cooldown); confere sem as faixas de cima/baixo
+  ("F12", "100"). Símbolos ↻ ▲ ▼ ✔ ✘ dos botões com a Segoe UI Symbol.
+  Pedido 9/12 que motivou: Severino parou de runar quando o usuário trocou o personagem na lista do bot.
+
+## Pendências
+- Pedir print real de um check (cor e se aparece no Server Log/tela) para confirmar o alarme.
+- Se o modo minimizado não funcionar no Qt, sugerir deixar o jogo atrás (não minimizado).
 - Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes, Food (item na barra) e Spells (rune maker adori min vis) funcionando;
   dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.

@@ -101,6 +101,8 @@ class SetKey(Botao):
 class Janela:
     def __init__(self, motor):
         self.m = motor
+        self.motores = {}             # personagem -> Motor (todos rodam ao mesmo tempo)
+        self._alarmado = None
         self.root = tk.Tk()
         self.root.title(f"Rookbot {VERSAO}")
         self.root.attributes("-topmost", True)
@@ -124,7 +126,7 @@ class Janela:
         topo = tk.Frame(self.root, bg=PEDRA)
         topo.pack(fill="x", padx=5, pady=(5, 0))
         botao(topo, "–", self._encolher, altura=20).pack(side="right")  # primeiro, para nunca sumir
-        self.bt_liga = Botao(topo, "OFF", self.m.alternar, largura=46, altura=20, cor=VERMELHO)
+        self.bt_liga = Botao(topo, "OFF", lambda: self.m.alternar(), largura=46, altura=20, cor=VERMELHO)
         self.bt_liga.pack(side="left")
         self.pers = ttk.Combobox(topo, state="readonly", width=13, style="T.TCombobox", font=F)
         self.pers.pack(side="left", padx=(5, 0))
@@ -136,7 +138,7 @@ class Janela:
         self.alarme = tk.Frame(self.root, bg=LARANJA)
         self.lb_alarme = rotulo(self.alarme, "", "black", F, bg=LARANJA)
         self.lb_alarme.pack(side="left", padx=6, pady=4)
-        botao(self.alarme, "Já respondi", self.m.ja_respondi).pack(side="right", padx=6, pady=3)
+        botao(self.alarme, "Já respondi", lambda: (self._alarmado or self.m).ja_respondi()).pack(side="right", padx=6, pady=3)
         tk.Frame(self.root, bg="#2a2a2a", height=1).pack(fill="x", padx=5, pady=(4, 0))
         tk.Frame(self.root, bg="#5a5a5a", height=1).pack(fill="x", padx=5)
 
@@ -160,6 +162,7 @@ class Janela:
 
         self._listar()
         self._mostrar("healing")
+        self.root.after(4000, self._listar_sempre)
         self.root.after(200, self._atualizar)
         self.root.protocol("WM_DELETE_WINDOW", self._fechar)
 
@@ -452,9 +455,13 @@ class Janela:
         self._rodape(f, "food")
         lin = tk.Frame(f, bg=PEDRA)
         lin.pack(side="bottom", fill="x", pady=(6, 0))
-        rotulo(lin, "Eat every").pack(side="left")
+        self._escolha(lin, self.m.cfg["food"], "modo", ["When hungry", "Every N min"], 12).pack(side="left")
+        rotulo(lin, "N =").pack(side="left", padx=(8, 0))
         self._numero(lin, self.m.cfg["food"], "minutos", 4, 120).pack(side="left", padx=4)
-        rotulo(lin, "min (e ao ligar o bot)").pack(side="left")
+        rotulo(lin, "min").pack(side="left")
+        rotulo(f, "When hungry: lê o 'Food' da janela Skills (deixe aberta). Em 00:00 come até ficar cheio "
+                  "(o tempo para de subir). Se não achar a janela Skills, come a cada N min.",
+               APAGADO, F_PEQ, justify="left").pack(side="bottom", anchor="w", fill="x")
         self._lista_regras(f, self.m.cfg["food"]["regras"], "food", 4)
 
     def _sec_spells(self, f):
@@ -464,6 +471,11 @@ class Janela:
         rotulo(lin, "Max mana:").pack(side="left")
         self._numero(lin, self.m.cfg["spells"], "mana_max", 6).pack(side="left", padx=4)
         rotulo(lin, "(o 2º número da barra: 44/175 → 175)", APAGADO, F_PEQ).pack(side="left")
+        lin2 = tk.Frame(f, bg=PEDRA)
+        lin2.pack(side="bottom", fill="x", pady=(4, 0), before=lin)
+        rotulo(lin2, "Minimized: every").pack(side="left")
+        self._numero(lin2, self.m.cfg["spells"], "minimizado_seg", 5, 3600).pack(side="left", padx=4)
+        rotulo(lin2, "s (0 = aprende sozinho)", APAGADO, F_PEQ).pack(side="left")
         self._lista_regras(f, self.m.cfg["spells"]["regras"], "spells")
 
     def _sec_runes(self, f):
@@ -818,15 +830,46 @@ class Janela:
     def _listar(self):
         self._janelas = win.janelas_tibia()
         nomes = [n for _, n in self._janelas]
-        self.pers["values"] = nomes
-        if nomes and self.pers.get() not in nomes:
+        if list(self.pers["values"]) != nomes:
+            self.pers["values"] = nomes
+        # o jogo foi reaberto: o mesmo personagem ganhou outra janela
+        for h, n in self._janelas:
+            m = self.motores.get(n)
+            if m is not None and m.hwnd != h:
+                m.trocar_janela(h)
+        if nomes and self.pers.get() not in nomes and self.m.personagem not in nomes:
             self.pers.set(nomes[0])
             self._escolher()
 
+    def _listar_sempre(self):
+        try:
+            self._listar()
+        except Exception:
+            pass
+        self.root.after(4000, self._listar_sempre)
+
     def _escolher(self):
+        """Só troca o personagem que aparece aqui: os outros continuam rodando."""
         for h, n in self._janelas:
             if n == self.pers.get():
-                self.m.escolher(h, n)
+                if self._salvar_id:  # mudança pendente do personagem anterior
+                    self.root.after_cancel(self._salvar_id)
+                    self._salvar_id = None
+                    self.m.salvar()
+                m = self.motores.get(n)
+                if m is None:
+                    if self.m.personagem is None:
+                        m = self.m
+                    else:
+                        from .motor import Motor
+                        m = Motor()
+                        m.iniciar()
+                    m.escolher(h, n)
+                    self.motores[n] = m
+                self.m.visivel = False
+                self.m = m
+                m.visivel = True
+                self._estado_liga = None
                 self.root.title(f"Rookbot · {n}")
                 self._vm = {}
                 self._mostrar(self._secao)
@@ -863,30 +906,38 @@ class Janela:
         if getattr(self, "_estado_liga", None) != estado:
             self._estado_liga = estado
             self.bt_liga.config(text=estado[0], fg=estado[1])
-        while not self.m.pedidos.empty():
-            mod = self.m.pedidos.get()
-            v = self._vm.get(mod)
-            if v is not None:
-                v.set(not v.get())
-            else:
-                self.m.cfg["ligado"][mod] = not self.m.cfg["ligado"][mod]
-                self._salvar_depois()
-            win.bip(1500 if self.m.modulo_ligado(mod) else 700, 90)
+        for m in list(self.motores.values()) or [self.m]:
+            while not m.pedidos.empty():
+                mod = m.pedidos.get()
+                v = self._vm.get(mod) if m is self.m else None
+                if v is not None:
+                    v.set(not v.get())
+                else:
+                    m.cfg["ligado"][mod] = not m.cfg["ligado"][mod]
+                    m.salvar()
+                win.bip(1500 if m.modulo_ligado(mod) else 700, 90)
         ativos = [n for k, n in config.NOMES_MODULOS.items() if self.m.modulo_ligado(k)]
         msg = st.get("msg", "")
         problema = "vida" not in st and msg  # jogo não achado, minimizado, erro...
         linhas = [problema] if problema else []
         linhas.append("✔ " + "  ✔ ".join(ativos) if ativos else "nada ligado")
         linhas += list(self.m.avisos.values())
+        outros = [n for n, m in self.motores.items() if m is not self.m and m.ligado]
+        if outros:
+            linhas.append("Também rodando: " + ", ".join(outros))
         self.lb_status.config(text="\n".join(linhas),
                               fg=LARANJA if problema else (VERDE if ativos and self.m.ligado else APAGADO))
-        if self.m.alarme:
-            falta = self.m.tempo_check() or 0
+        self._alarmado = self.m if self.m.alarme else next(
+            (m for m in self.motores.values() if m.alarme), None)
+        if self._alarmado:
+            am = self._alarmado
+            falta = am.tempo_check() or 0
             cor = VERMELHO if falta <= 30 else LARANJA
             self.alarme.config(bg=cor)
-            extra = f"\n{self.m.aviso_celular}" if self.m.aviso_celular else ""
+            extra = f"\n{am.aviso_celular}" if am.aviso_celular else ""
+            quem = "" if am is self.m else f" ({am.personagem})"
             self.lb_alarme.config(bg=cor, justify="left",
-                                  text=f"!check — responda no jogo · {falta // 60}:{falta % 60:02d}{extra}")
+                                  text=f"!check{quem} — responda no jogo · {falta // 60}:{falta % 60:02d}{extra}")
             self.alarme.pack(fill="x", padx=6, pady=2, after=self.lb_status)
         else:
             self.alarme.pack_forget()
@@ -914,8 +965,9 @@ class Janela:
 
     def _fechar(self):
         self._guardar_geometria()
-        self.m.salvar()
-        self.m.parar = True
+        for m in set(self.motores.values()) | {self.m}:
+            m.salvar()
+            m.parar = True
         self.root.destroy()
 
     def rodar(self):

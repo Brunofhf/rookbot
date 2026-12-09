@@ -104,7 +104,7 @@ def _maior_trecho(linha):
 
 
 def assinatura_nome(img, reg):
-    """Máscara do texto do nome (pixels claros e sem cor), aparada nas bordas.
+    """Máscara do texto do nome (pixels claros de qualquer cor: cinza ou verde), aparada nas bordas.
 
     Serve para reconhecer o mesmo monstro de novo sem precisar ler letras:
     o jogo sempre desenha o mesmo nome do mesmo jeito.
@@ -112,7 +112,7 @@ def assinatura_nome(img, reg):
     a = _recorte(img, reg)
     if a is None:
         return None
-    m = (a.min(axis=-1) > 135) & (saturacao(a) < 40)
+    m = a.max(axis=-1) > 135
     cols = np.where(m.any(axis=0))[0]
     rows = np.where(m.any(axis=1))[0]
     if cols.size < 3 or rows.size < 3:
@@ -146,65 +146,154 @@ def esta_atacando(img, entrada):
     return bool(col and lin)
 
 
-# ------------------------------------------------------ mensagem laranja ---
-
-def pixels_laranja(img, reg):
-    a = _recorte(img, reg)
-    if a is None:
-        return 0
+# ------------------------------------------------------ texto na tela ---
+def mascara_cor(a, cor):
+    """Pixels de texto de uma cor: 'vermelho' (vermelho a laranja) ou 'branco'."""
+    a = a.astype(np.int16)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
-    return int(((r > 200) & (g > 60) & (g < 170) & (b < 70) & (r - g > 70)).sum())
+    if cor == "branco":
+        return a.min(axis=-1) >= 200
+    return (r >= 170) & (b <= 140) & (r - g >= 60) & (r - b >= 80)
 
 
-# ------------------------------------------------------------ !check ---
-def _vermelho(a):
-    r, g, b = a[..., 0].astype(int), a[..., 1].astype(int), a[..., 2].astype(int)
-    return (r >= 180) & (g <= 140) & (b <= 150) & (r - g >= 80) & (np.abs(g - b) <= 50)
+_moldes = {}
 
 
-def _colorido(a):
-    """Texto vermelho, rosado ou laranja (o vermelho manda)."""
-    r, g, b = a[..., 0].astype(int), a[..., 1].astype(int), a[..., 2].astype(int)
-    return (r >= 170) & (r - np.maximum(g, b) >= 50)
+def _molde(texto):
+    """Máscara do texto na fonte do jogo + o anel de 1 px em volta (que não pode ter a cor)."""
+    if texto not in _moldes:
+        import cv2
+        from .fonte import fonte
+        m = fonte().compor(texto)
+        if m is None:
+            _moldes[texto] = None
+        else:
+            m = np.pad(m, 1).astype(np.uint8)
+            anel = cv2.dilate(m, np.ones((3, 3), np.uint8)) - m
+            _moldes[texto] = (m.astype(np.float32), anel.astype(np.float32), int(m.sum()))
+    return _moldes[texto]
 
 
-def _com_contorno(cor, a):
-    """Só os pixels coloridos encostados no contorno preto que todo texto do jogo tem."""
-    escuro = a.max(axis=2) < 60
-    perto = escuro.copy()
-    perto[1:] |= escuro[:-1]
-    perto[:-1] |= escuro[1:]
-    perto[:, 1:] |= escuro[:, :-1]
-    perto[:, :-1] |= escuro[:, 1:]
-    return cor & perto
+def _acertos(m, mo):
+    import cv2
+    if m.shape[0] < mo[0].shape[0] or m.shape[1] < mo[0].shape[1]:
+        return []
+    on = cv2.matchTemplate(m, mo[0], cv2.TM_CCORR)
+    fora = cv2.matchTemplate(m, mo[1], cv2.TM_CCORR)
+    ys, xs = np.where((on >= mo[2] - 2) & (fora <= 3))
+    vistos = []  # vários acertos colados (1 px) contam como um
+    for y, x in zip(ys, xs):
+        if all(abs(y - y2) > 3 or abs(x - x2) > 3 for y2, x2 in vistos):
+            vistos.append((int(y), int(x)))
+    return vistos
 
 
-def pixels_vermelhos(img, reg):
-    """Quantos pixels de texto vermelho (mensagens do sistema) há na região."""
+def achar_texto(img, reg, texto, cor):
+    """Quantas vezes o texto aparece (letra a letra, fonte do jogo) na região, na cor pedida.
+
+    Cada palavra é procurada sozinha e a seguinte tem que estar logo à direita
+    (com 2 px de folga no espaço), para não depender do espaço exato.
+    """
+    from .fonte import fonte
+    palavras = texto.split()
+    moldes = [_molde(p) for p in palavras]
     a = _recorte(img, reg)
-    return 0 if a is None else int(_vermelho(a).sum())
-
-
-def _linhas_centradas(mask, largura_min, centro, folga, minimo=10):
-    """Linhas de pixels com texto espalhado numa largura grande e centrado no personagem."""
+    if a is None or any(mo is None for mo in moldes):
+        return 0
+    m = mascara_cor(a, cor).astype(np.float32)
+    esp = fonte().espaco
     n = 0
-    for linha in mask:
-        xs = np.flatnonzero(linha)
-        if len(xs) >= minimo and xs[-1] - xs[0] >= largura_min and abs((xs[0] + xs[-1]) / 2 - centro) <= folga:
-            n += 1
+    for y, x in _acertos(m, moldes[0]):
+        ok, fim = True, x + moldes[0][0].shape[1] - 2
+        for mo in moldes[1:]:
+            x0 = fim + esp - 3
+            jan = m[max(0, y - 3):y + mo[0].shape[0] + 3, max(0, x0):x0 + mo[0].shape[1] + 6]
+            ach = _acertos(jan, mo)
+            if not ach:
+                ok = False
+                break
+            fim = max(0, x0) + ach[0][1] + mo[0].shape[1] - 2
+        n += ok
     return n
 
 
-def aviso_check(img, jogo):
-    """True se na tela do jogo aparece uma frase colorida (vermelha/laranja), com contorno preto, larga e
-    centrada no personagem, logo acima ou logo abaixo dele: é como o Sistema Anti-Bot escreve.
-    Números de dano são estreitos; falas de monstros ficam em cima do monstro, não centradas em você."""
-    a = _recorte(img, jogo)
-    if a is None:
-        return False
-    h, w = a.shape[:2]
-    th = h / 11.0
-    cy = h / 2.0
-    faixa = a[int(max(0, cy - th * 3)):int(min(h, cy + th * 3))]
-    mask = _com_contorno(_colorido(faixa), faixa)
-    return _linhas_centradas(mask, w * 0.22, w / 2.0, w * 0.12) >= 4
+FRASE_CHECK = "Sistema Anti"
+
+
+def check(img, regs):
+    """(vermelhos, brancos): quantas linhas 'Sistema Anti...' vermelhas e brancas há no chat e na tela."""
+    verm = branco = 0
+    for nome in ("chat", "jogo"):
+        reg = regs.get(nome)
+        if reg:
+            verm += achar_texto(img, reg, FRASE_CHECK, "vermelho")
+            branco += achar_texto(img, reg, FRASE_CHECK, "branco")
+    return verm, branco
+
+
+# ------------------------------------------------------ tempo de comida ---
+def mascara_clara(a):
+    return a.max(axis=-1) > 150
+
+
+def achar_rotulo(img, texto, reg=None):
+    """(x, y, largura, altura) do rótulo cinza (fonte do jogo), ou None. Procura na tela toda se reg=None."""
+    mo = _molde(texto)
+    a = img if reg is None else _recorte(img, reg)
+    if mo is None or a is None:
+        return None
+    m = ((a.max(axis=-1) > 150) & (saturacao(a) < 40)).astype(np.float32)
+    ach = _acertos(m, mo)
+    if not ach:
+        return None
+    y, x = ach[0]
+    dx, dy = (0, 0) if reg is None else (reg[0], reg[1])
+    return x + 1 + dx, y + 1 + dy, mo[0].shape[1] - 2, mo[0].shape[0] - 2
+
+
+def ler_numero(img, x0, y0, x1, y1):
+    """Lê dígitos e ':' (fonte do jogo) na faixa; devolve o texto ou None."""
+    from .fonte import fonte
+    f = fonte()
+    a = img[max(0, y0):y1, max(0, x0):x1]
+    if a.size == 0:
+        return None
+    m = mascara_clara(a)
+    rows = np.where(m.any(axis=1))[0]
+    if rows.size == 0:
+        return None
+    gs = f._grupos(m)
+    for k in range(1, len(gs)):  # só o primeiro número (o que vem depois já é outra janela)
+        if gs[k][0] - gs[k - 1][1] > 8:
+            gs = gs[:k]
+            break
+    texto = ""
+    for g in gs:
+        sub = m[:, g[0]:g[1] + 1]
+        r = np.where(sub.any(axis=1))[0]
+        bm = sub[r[0]:r[-1] + 1]
+        achou = None
+        for c in "0123456789:":
+            gl = f.glifos.get(c)
+            if gl is not None and gl[0].shape == bm.shape and np.array_equal(gl[0], bm):
+                achou = c
+                break
+        if achou is None:
+            return None
+        texto += achou
+    return texto or None
+
+
+def tempo_comida(img, lugar):
+    """Segundos do 'Food mm:ss' da janela Skills. lugar = achar_rotulo(img, 'Food')."""
+    if not lugar:
+        return None
+    x, y, w, h = lugar
+    # o valor fica à direita, alinhado na mesma linha (até ~170 px)
+    t = ler_numero(img, x + w + 6, y - 2, x + w + 175, y + h + 3)
+    if not t or t.count(":") != 1:
+        return None
+    mm, ss = t.split(":")
+    if not mm or len(ss) != 2:
+        return None
+    return int(mm) * 60 + int(ss)

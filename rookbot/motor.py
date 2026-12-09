@@ -11,7 +11,11 @@ PERIODO = 0.12
 
 
 class Motor:
+    todos = []                        # um motor por personagem, todos rodando juntos
+
     def __init__(self):
+        Motor.todos.append(self)
+        self.visivel = True           # é o personagem mostrado na janela do bot
         self.hwnd = None
         self.personagem = None
         self.cfg = config.carregar(None)
@@ -19,8 +23,7 @@ class Motor:
         self.alarme = False
         self.alarme_desde = 0.0       # quando o !check apareceu (para contar os 2 minutos)
         self.aviso_celular = ""       # resultado do último aviso no Telegram
-        self._sinal_antes = False
-        self._vermelho_antes = None
+        self._check_antes = None      # (linhas vermelhas, linhas brancas) "Sistema Anti" na última olhada
         self.parar = False
         self.status = {"msg": "Escolha o personagem."}
         self.avisos = {}              # módulo -> aviso (ex.: item não achado na barra)
@@ -39,6 +42,9 @@ class Motor:
         self.cave = cavebot.CaveBot(self)
         self.novidades_cave = False   # rota mudou (gravando)
         self._ocupado = False         # tem monstro para matar
+        self._lugar_food = None       # onde está o "Food" da janela Skills
+        self._comendo = None          # comendo até encher
+        self._casts = {}              # magia -> intervalos vistos (para o modo minimizado)
 
     # --------------------------------------------------------- controle ---
     def escolher(self, hwnd, personagem):
@@ -53,11 +59,27 @@ class Motor:
             self.rec.adicionar([c["nome"] for c in self.cfg["targeting"]["criaturas"]])
             self._laranja_antes = None
             self._t.clear()
+            self._lugar_food = self._comendo = None
+            self._casts = {}
             self.achador = itens.Achador()
             self.cave.reiniciar()
             self.cave._pasta_lida = None
         self.novidades = True
         self.novidades_cave = True
+
+    def trocar_janela(self, hwnd):
+        """O jogo foi reaberto: mesmo personagem, janela nova."""
+        with self.trava:
+            self.hwnd = hwnd
+            self.cave._pasta_lida = None
+
+    def dono_das_teclas(self):
+        """Atalhos valem para o personagem cujo jogo está na frente; senão, o mostrado no bot."""
+        vivos = [m for m in Motor.todos if not m.parar and m.hwnd]
+        for m in vivos:
+            if win.na_frente(m.hwnd):
+                return m is self
+        return self.visivel or len(vivos) <= 1
 
     def salvar_rota_atual(self):
         cv = self.cfg["cavebot"]
@@ -83,7 +105,6 @@ class Motor:
     def ja_respondi(self):
         self.alarme = False
         self._laranja_antes = None
-        self._vermelho_antes = None
 
     def tempo_check(self):
         """Segundos que faltam dos 2 minutos do !check."""
@@ -125,9 +146,10 @@ class Motor:
     def _teclas(self):
         antes = {}
         while not self.parar:
+            dono = self.dono_das_teclas()
             for mod, nome in list(self.cfg["atalhos"].items()):
                 baixo = win.atalho_baixo(nome)
-                if baixo and not antes.get(mod):
+                if baixo and not antes.get(mod) and dono:
                     if mod == "bot":
                         if self.alarme:
                             self.ja_respondi()
@@ -200,6 +222,52 @@ class Motor:
             return False
         return win.tecla(hwnd, acao["tecla"])
 
+    def _usar_cego(self, acao):
+        """Ação sem enxergar a tela: item no último lugar onde foi visto na barra."""
+        if acao["tipo"] == "item":
+            pos = self.achador.onde.get(acao["item"])
+            if not pos:
+                return False
+            win.clique(self.hwnd, pos[0] + 16, pos[1] + 16, trazer_para_frente=False)
+            return True
+        return self.usar(None, acao, "spells")
+
+    def _intervalo_magia(self, i):
+        """Segundos entre uma magia e outra: o campo da tela, ou o aprendido com o jogo visível."""
+        fixo = self.cfg["spells"].get("minimizado_seg") or 0
+        if fixo > 0:
+            return fixo
+        hist = sorted(self._casts.get(i, []))
+        return hist[len(hist) // 2] if len(hist) >= 2 else None
+
+    def _minimizado(self):
+        """Modo minimizado (maker): sem enxergar, só magia por tempo e comida a cada N minutos.
+        Cura, ataque e CaveBot ficam parados (precisam ver a tela)."""
+        lig, partes = self.cfg["ligado"], []
+        if lig["spells"]:
+            for i, r in enumerate(self.cfg["spells"]["regras"]):
+                if not r["ativo"]:
+                    continue
+                seg = self._intervalo_magia(i)
+                if seg is None:
+                    partes.append("magia: falta aprender o tempo (deixe o jogo visível uns minutos "
+                                  "ou preencha 'Minimized: every X s')")
+                    break
+                if self._pronto(f"spell{i}", seg, False) and self._usar_cego(r["acao"]):
+                    self._t[f"spell{i}"] = time.monotonic()
+                partes.append(f"magia a cada {int(seg)} s")
+                break
+        if lig["food"]:
+            f = self.cfg["food"]
+            if self._pronto("food", f["minutos"] * 60, False):
+                for r in f["regras"]:
+                    if r["ativo"] and self._usar_cego(r["acao"]):
+                        self._t["food"] = time.monotonic()
+                        break
+            partes.append(f"comida a cada {f['minutos']} min")
+        self.status = {"msg": "Jogo minimizado (às cegas): " + (", ".join(partes) or "nada a fazer")
+                              + ". Cura/ataque/CaveBot parados."}
+
     @staticmethod
     def _compara(valor, op, alvo):
         return valor <= alvo if op == "<=" else valor >= alvo
@@ -213,7 +281,10 @@ class Motor:
             return
         img = win.capturar(hwnd)
         if img is None:
-            self.status = {"msg": "Jogo minimizado: o bot não enxerga."}
+            if self.ligado:
+                self._minimizado()
+            else:
+                self.status = {"msg": "Jogo minimizado: o bot não enxerga."}
             time.sleep(0.4)
             return
         self.ultima_img = img
@@ -223,15 +294,16 @@ class Motor:
         mana = vision.porcentagem_barra(img, reg["mana"])
         battle = vision.entradas_battle(img, reg["battle"])
 
-        # alarme do !check: a frase do Sistema Anti-Bot aparece no meio da tela (vermelha/laranja,
-        # centrada no personagem) ou uma linha vermelha nova no chat. O bot só avisa; quem responde é você.
-        sinal = vision.aviso_check(img, reg["jogo"])
-        vermelho = vision.pixels_vermelhos(img, reg["chat"])
-        novo_chat = self._vermelho_antes is not None and vermelho - self._vermelho_antes >= 25
-        self._vermelho_antes = vermelho
-        if cfg["geral"]["alarme"] and not self.alarme and ((sinal and not self._sinal_antes) or novo_chat):
-            self._disparar(img)
-        self._sinal_antes = sinal
+        # alarme do !check: só quando aparece uma frase VERMELHA nova que começa com "Sistema Anti"
+        # (letra a letra, na fonte do jogo) no chat ou na tela. A frase BRANCA "Sistema Anti-Bot:
+        # verificação concluída" desliga o alarme. O bot só avisa; quem responde é você.
+        verm, branco = vision.check(img, reg)
+        if self._check_antes is not None:
+            if cfg["geral"]["alarme"] and not self.alarme and verm > self._check_antes[0]:
+                self._disparar(img)
+            elif self.alarme and branco > self._check_antes[1]:
+                self.ja_respondi()
+        self._check_antes = (verm, branco)
 
         self.status = {"vida": vida, "mana": mana, "battle": len(battle),
                        "msg": "ALARME: responda o !check" if self.alarme else
@@ -261,12 +333,8 @@ class Motor:
                         feito.add(r["cond"])  # uma cura por barra a cada volta
 
         # Food
-        f = cfg["food"]
-        if lig["food"] and self._pronto("food", f["minutos"] * 60, False):
-            for r in f["regras"]:
-                if r["ativo"] and self.usar(img, r["acao"], "food"):
-                    self._t["food"] = time.monotonic()
-                    break
+        if lig["food"]:
+            self._comida(img, cfg["food"])
 
         if self.alarme:
             return  # com o alarme tocando, só cura e comida
@@ -280,7 +348,13 @@ class Motor:
                 valor = mana if r["unidade"] == "%" else mana * s["mana_max"] / 100.0
                 if self._compara(valor, r["op"], r["valor"]) and self._pronto(f"spell{i}", r["espera_ms"] / 1000, False):
                     if self.usar(img, r["acao"], "spells"):
-                        self._t[f"spell{i}"] = time.monotonic()
+                        agora = time.monotonic()
+                        antes = self._t.get(f"spell{i}")
+                        if antes and agora - antes < 900:  # aprende o tempo entre magias (modo minimizado)
+                            h = self._casts.setdefault(i, [])
+                            h.append(agora - antes)
+                            del h[:-15]
+                        self._t[f"spell{i}"] = agora
                         break
 
         # Targeting + Runes
@@ -299,6 +373,48 @@ class Motor:
                 self.avisos.pop("cavebot", None)
         else:
             self.avisos.pop("cavebot", None)
+
+    # ------------------------------------------------------------ comida ---
+    def _comer(self, img, f):
+        for r in f["regras"]:
+            if r["ativo"] and self.usar(img, r["acao"], "food"):
+                return True
+        return False
+
+    def _comida(self, img, f):
+        """'When hungry': lê o 'Food mm:ss' da janela Skills; em 00:00 come até o tempo parar de subir.
+        'Every N min' (ou se não achar a janela Skills): come a cada N minutos."""
+        agora = time.monotonic()
+        seg = None
+        if f.get("modo", "When hungry") == "When hungry":
+            if self._lugar_food is None and self._pronto("achar_food", 5):
+                self._lugar_food = vision.achar_rotulo(img, "Food")
+            seg = vision.tempo_comida(img, self._lugar_food)
+            if seg is None:
+                self._lugar_food = None
+        self.status["food"] = seg
+        if seg is None:
+            self._comendo = None
+            if f.get("modo", "When hungry") == "When hungry":
+                self.avisos["food"] = "Não vejo 'Food' na janela Skills: comendo a cada %d min" % f["minutos"]
+            if self._pronto("food", f["minutos"] * 60, False) and self._comer(img, f):
+                self._t["food"] = agora
+            return
+        self.avisos.pop("food", None)
+        st = self._comendo
+        if st is None:
+            if seg > 0:
+                return
+            st = self._comendo = {"antes": seg, "hora": -1e9, "vezes": 0}
+        if agora - st["hora"] < 1.6:
+            return
+        if (st["vezes"] > 0 and seg <= st["antes"]) or st["vezes"] >= 25:
+            self._comendo = None  # o tempo não subiu: está cheio
+            return
+        if self._comer(img, f):
+            st.update(antes=seg, hora=agora, vezes=st["vezes"] + 1)
+        else:
+            self._comendo = None
 
     # ------------------------------------------------------------ ataque ---
     def lista_mudou(self):
