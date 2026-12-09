@@ -91,6 +91,12 @@ Actions (Releases) e peça o resultado.
   ataque entrava na máscara do nome → `assinatura_nome` ignora pixels vermelhos. Testado no webp: 3/3 Dwarf.
   Commit com [skip ci] (ainda não publicado). Severino também mostrou "não reconheci o minimapa": o layout
   dele tem o minimapa em ~x1725-1830, y25-135; ele precisa marcar a região Minimap em Settings → Posições.
+- 9/12 (print 27.webp): Auto Recorder do Severino não grava ("Pos: ?") — mesma causa: região Minimap é a do
+  layout do Pondox; o do Severino fica em ~x1752-1860, y28-137. Melhorias: (1) achar o minimapa sozinho
+  (procurar o quadrado do minimapa no canto de cima à direita / testar candidatos contra o mapa);
+  (2) com o gravador ligado e sem posição, mostrar aviso claro "não sei onde você está: marque o Minimap em
+  Settings → Posições" em vez de só "Pos: ?". Obs.: o mapa explorado é relido a cada 1 min; área nunca
+  explorada só entra depois que o cliente salva o arquivo do minimapa.
 - Compatibilidade: o usuário está salvando rotas do CaveBot (`rookbot_dados/rotas/*.json`) e configs de
   personagem; versões novas têm que continuar lendo esses arquivos (não mudar o formato sem converter).
 - Pedir print real de um check (cor e se aparece no Server Log/tela) para confirmar o alarme.
