@@ -73,12 +73,14 @@ Actions (Releases) e peça o resultado.
 - Achador não achou "brown mushroom" na barra (F12, quantidade 100): o sprite é o mesmo, mas o texto "F12"
   (em cima, à esquerda) e o "100" (embaixo, largo) cobrem o ícone; a máscara só tira o canto de baixo à
   direita. Corrigir: ignorar as linhas de cima (rótulo da tecla) e as de baixo inteiras (quantidade), ou
-  nota robusta.
+  nota robusta. (9/12: no Severino funcionou, slot sem tecla e quantidade 2; o usuário disse que não precisa
+  corrigir. Baixa prioridade: só falha quando "F12"/"100" cobrem o ícone.)
 - Botões "↻" e "▲▼" aparecem como quadrado no Windows (Verdana não tem esses símbolos): desenhar o símbolo
   ou usar a fonte Segoe UI Symbol.
 - Dois personagens (Pondox caçando + Severino no maker): a lista de personagens só atualiza ao abrir o bot ou
   no botão ↻ (aparece como quadrado). Fazer: atualizar a lista sozinho a cada poucos segundos; avaliar
   vários personagens na mesma janela do bot (abas). Hoje dá com dois Rookbot.exe abertos, mas o atalho
   liga/desliga padrão (Pause) é o mesmo nos dois: avisar para trocar num deles.
-- Testado pelo usuário na v0.8 (9/12): Healing, Targeting e Runes funcionando no jogo.
+- Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes e Food (item na barra) funcionando no jogo;
+  dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
