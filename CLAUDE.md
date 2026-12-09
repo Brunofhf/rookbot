@@ -76,5 +76,9 @@ Actions (Releases) e peça o resultado.
   nota robusta.
 - Botões "↻" e "▲▼" aparecem como quadrado no Windows (Verdana não tem esses símbolos): desenhar o símbolo
   ou usar a fonte Segoe UI Symbol.
+- Dois personagens (Pondox caçando + Severino no maker): a lista de personagens só atualiza ao abrir o bot ou
+  no botão ↻ (aparece como quadrado). Fazer: atualizar a lista sozinho a cada poucos segundos; avaliar
+  vários personagens na mesma janela do bot (abas). Hoje dá com dois Rookbot.exe abertos, mas o atalho
+  liga/desliga padrão (Pause) é o mesmo nos dois: avisar para trocar num deles.
 - Testado pelo usuário na v0.8 (9/12): Healing, Targeting e Runes funcionando no jogo.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
