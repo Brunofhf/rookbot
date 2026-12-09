@@ -81,6 +81,6 @@ Actions (Releases) e peça o resultado.
   no botão ↻ (aparece como quadrado). Fazer: atualizar a lista sozinho a cada poucos segundos; avaliar
   vários personagens na mesma janela do bot (abas). Hoje dá com dois Rookbot.exe abertos, mas o atalho
   liga/desliga padrão (Pause) é o mesmo nos dois: avisar para trocar num deles.
-- Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes e Food (item na barra) funcionando no jogo;
+- Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes, Food (item na barra) e Spells (rune maker adori min vis) funcionando;
   dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
