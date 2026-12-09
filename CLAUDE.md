@@ -105,6 +105,11 @@ Actions (Releases) e peça o resultado.
   fonte → a v0.9 deve reconhecer. Atenção: no print ele adicionou na lista do PONDOX (janela "Rookbot ·
   Pondox"), por isso "ainda não visto". Tem que adicionar com o Severino escolhido no bot. Conferir na
   próxima versão; talvez deixar a lista do Targeting mostrar de qual personagem é mais claramente.
+  9/12 (print 25.webp): com o Severino escolhido, Training Machine RECONHECIDO (v0.9 ok).
+- Pedido: prioridade "Nearest" (mais perto). Hoje "First in list" pega um trainer longe. Paliativo dado:
+  ordenar a Battle List do cliente por distância (botão ▼ da Battle List → Sort by distance) e usar
+  "First in list". Na próxima versão: opção "Nearest" + dica na tela (ou achar o monstro na tela do jogo
+  pela barrinha de vida/nome e medir a distância até o centro).
 - Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes, Food (item na barra) e Spells (rune maker adori min vis) funcionando;
   dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
