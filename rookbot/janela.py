@@ -56,6 +56,9 @@ def painel(pai, **kw):
     return fora
 
 
+MODOS = ["Default", "Client", "Chase", "Stand", "Keep distance"]
+
+
 class SetKey(Botao):
     """Botão 'Set Key': clique e aperte a tecla desejada (Esc = nenhuma)."""
 
@@ -733,7 +736,25 @@ class Janela:
         op = tk.Frame(f, bg=PEDRA)
         op.pack(side="bottom", fill="x", pady=(6, 0))
         rotulo(op, "Priority:").pack(side="left")
-        self._escolha(op, t, "prioridade", ["First in list", "Lowest health"], 13).pack(side="left", padx=4)
+        self._escolha(op, t, "prioridade", ["First in list", "Lowest health", "Nearest"], 13).pack(side="left", padx=4)
+        rotulo(op, "Mode:").pack(side="left", padx=(6, 0))
+        self._escolha(op, t, "modo", MODOS[1:], 12).pack(side="left", padx=4)
+
+        tec = tk.Frame(f, bg=PEDRA)
+        tec.pack(side="bottom", fill="x", pady=(4, 0))
+        rotulo(tec, "Chase key:").pack(side="left")
+        for k, txt in (("tecla_chase", None), ("tecla_stand", "Stand:")):
+            if txt:
+                rotulo(tec, txt).pack(side="left", padx=(6, 0))
+            ttk.Combobox(tec, values=["Nenhum"] + win.NOMES_TECLAS, state="readonly", width=8,
+                         style="T.TCombobox", textvariable=self._var(t, k), font=F).pack(side="left", padx=4)
+        rotulo(tec, "Distance:").pack(side="left", padx=(6, 0))
+        self._numero(tec, t, "distancia", 2, 6).pack(side="left", padx=4)
+        dica = tk.Frame(f, bg=PEDRA)
+        dica.pack(side="bottom", fill="x")
+        rotulo(dica, "Client = o bot não mexe no modo. Chase/Stand: ponha as mesmas teclas no Hotkeys do jogo. "
+                     "Keep distance = Stand + dá passos (setas) se o alvo chegar mais perto que Distance.",
+               APAGADO, F_PEQ, justify="left").pack(side="left", fill="x", expand=True)
 
         add = tk.Frame(f, bg=PEDRA)
         add.pack(side="bottom", fill="x", pady=(6, 0))
@@ -775,6 +796,8 @@ class Janela:
             for i, c in enumerate(cri):
                 img = self._foto_mascara(c.get("mascara")) if c.get("mascara") else ""
                 txt = c["nome"] + ("" if c.get("mascara") else "  · ainda não visto")
+                if c.get("modo", "Default") != "Default":
+                    txt += f"  [{c['modo']}]"
                 tv.insert("", "end", iid=str(i), text=("  ✔ " if c["atacar"] else "  ✘ ") + txt, image=img,
                           tags=("on" if c["atacar"] else "off",))
             n = len(self.m.desconhecidos)
@@ -817,6 +840,17 @@ class Janela:
             encher()
             tv.selection_set(s)
 
+        def trocar_modo():
+            s = sel()
+            if s in (None, "todos"):
+                return
+            c = cri[int(s)]
+            m = c.get("modo", "Default")
+            c["modo"] = MODOS[(MODOS.index(m) + 1) % len(MODOS)] if m in MODOS else "Default"
+            self._salvar_depois()
+            encher()
+            tv.selection_set(s)
+
         def apagar():
             s = sel()
             if s not in (None, "todos"):
@@ -829,6 +863,7 @@ class Janela:
         botao(add, "Ignore", lambda: adicionar(False), 6).pack(side="left", padx=1)
         botao(bar, "✔/✘", alternar, 5).pack(side="left", padx=1)
         botao(bar, "Delete", apagar, 6).pack(side="left", padx=1)
+        botao(bar, "Mode", trocar_modo, 5).pack(side="left", padx=1)
         rotulo(bar, "All Creatures ✔: ataca todo monstro novo", APAGADO, F_PEQ).pack(side="left", padx=4)
         encher()
 

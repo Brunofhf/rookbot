@@ -538,6 +538,84 @@ class Motor:
         self.novidades = True
         return nome
 
+    # ---------------------------------------------------- modo de ataque ---
+    def modo_de(self, nome):
+        """Chase / Stand / Keep distance / Client (o bot não mexe) para essa criatura."""
+        t = self.cfg["targeting"]
+        c = self.criatura(nome) or {}
+        m = c.get("modo") or "Default"
+        return t.get("modo", "Client") if m == "Default" else m
+
+    def _modo_ataque(self, img, modo):
+        t = self.cfg["targeting"]
+        if modo == "Client":
+            return
+        quer = "Chase" if modo == "Chase" else "Stand"
+        tecla = t.get("tecla_chase" if quer == "Chase" else "tecla_stand", "Nenhum")
+        agora = time.monotonic()
+        # aperta a tecla do modo no cliente quando muda (e de novo a cada 30 s, caso alguém mexa no cliente)
+        if tecla not in ("", "Nenhum") and (getattr(self, "_modo_cli", None) != quer
+                                             or agora - getattr(self, "_modo_t", 0) > 30):
+            win.tecla(self.hwnd, tecla)
+            self._modo_cli, self._modo_t = quer, agora
+        if modo == "Keep distance":
+            self._manter_distancia(img, int(t.get("distancia", 3) or 3))
+
+    def _manter_distancia(self, img, quer):
+        """Ataque andando: se o alvo (quadrado vermelho na tela do jogo) chegar perto, dá um passo para longe."""
+        jogo = self.cfg["regioes"].get("jogo")
+        if not jogo:
+            return
+        agora = time.monotonic()
+        if agora - getattr(self, "_passo_t", 0) < 0.45:
+            return
+        alvo = vision.alvo_na_tela(img, jogo)
+        if alvo is None:
+            self.status["distancia"] = None
+            return
+        dx, dy = alvo
+        dist = max(abs(dx), abs(dy))
+        self.status["distancia"] = dist
+        if dist >= quer or dist == 0:
+            self._kite = None
+            return
+        sx = -1 if dx > 0 else (1 if dx < 0 else 0)
+        sy = -1 if dy > 0 else (1 if dy < 0 else 0)
+        opcoes = []
+        if abs(dx) >= abs(dy):
+            opcoes += [(sx, 0), (0, sy)] if sy else [(sx, 0), (0, 1), (0, -1)]
+        else:
+            opcoes += [(0, sy), (sx, 0)] if sx else [(0, sy), (1, 0), (-1, 0)]
+        opcoes = [o for o in opcoes if o != (0, 0)]
+        # se o último passo não afastou (parede, monstro no caminho), tenta a próxima direção
+        ant = getattr(self, "_kite", None)
+        i = 0
+        if ant and ant[0] == alvo and agora - ant[2] < 2.0:
+            i = (ant[1] + 1) % len(opcoes)
+        px, py = opcoes[i]
+        nome = {(1, 0): "Right", (-1, 0): "Left", (0, 1): "Down", (0, -1): "Up"}[(px, py)]
+        win.tecla(self.hwnd, nome)
+        self._kite = (alvo, i, agora)
+        self._passo_t = agora
+
+    def _mais_perto(self, img, alvos, nomes):
+        """Ordena os alvos pela distância na tela do jogo (nome da criatura em cima dela)."""
+        jogo = self.cfg["regioes"].get("jogo")
+        if not jogo:
+            return alvos
+        dist = {}
+        for e in alvos:
+            n = nomes.get(id(e))
+            if n in dist:
+                continue
+            c = self.criatura(n) or {}
+            pos = vision.nomes_na_tela(img, jogo, c.get("nome") or n.title())
+            dist[n] = min((max(abs(x), abs(y)) for x, y in pos), default=99)
+        if all(v == 99 for v in dist.values()):
+            return alvos  # não achei na tela: fica a ordem da Battle List
+        # estável: entre os de mesmo nome, vale a ordem da Battle List (ordene a do cliente por distância)
+        return sorted(alvos, key=lambda e: dist.get(nomes.get(id(e)), 99))
+
     def _ataque(self, img, battle, lig):
         t = self.cfg["targeting"]
         cri = t["criaturas"]
@@ -555,6 +633,9 @@ class Motor:
             self.avisos.pop("targeting", None)
             self._clique = None
             self._falhas = 0
+            if lig["targeting"]:
+                alvo = next((n for e, n in zip(battle, ids) if vision.esta_atacando(img, e)), None)
+                self._modo_ataque(img, self.modo_de(alvo))
             if lig["runes"]:
                 # a barra é o relógio: usa assim que a runa sai do cooldown (Delay = tempo mínimo)
                 for r in self.cfg["runes"]["regras"]:
@@ -588,6 +669,8 @@ class Motor:
 
         if t["prioridade"] == "Lowest health":
             alvos.sort(key=lambda e: e["vida"])
+        elif t["prioridade"] == "Nearest" and len(alvos) > 1:
+            alvos = self._mais_perto(img, alvos, dict((id(e), n) for e, n in zip(battle, ids)))
         if alvos:
             x, y = alvos[0]["clique"]
             win.clique(self.hwnd, x, y, trazer_para_frente=not t["clicar_atras"])

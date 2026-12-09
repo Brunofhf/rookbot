@@ -28,6 +28,8 @@ TECLAS.update({"Insert": 0x2D, "Delete": 0x2E, "Home": 0x24, "End": 0x23,
                "Page Up": 0x21, "Page Down": 0x22, "Pause": 0x13,
                "Scroll Lock": 0x91})
 NOMES_TECLAS = list(TECLAS)
+SETAS = {"Up": 0x26, "Down": 0x28, "Left": 0x25, "Right": 0x27}
+TECLAS.update(SETAS)
 
 WNDENUMPROC = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
 user32.EnumWindows.argtypes = [WNDENUMPROC, wt.LPARAM]

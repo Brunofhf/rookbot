@@ -48,7 +48,8 @@ PADRAO = {
          "acao": acao("magia", texto="adori min vis"), "espera_ms": 2000},
     ]},
     "runes": {"regras": [{"ativo": True, "acao": acao("item", "light magic missile rune"), "espera_ms": 2000}]},
-    "targeting": {"todos": False, "prioridade": "First in list", "clicar_atras": True, "criaturas": []},
+    "targeting": {"todos": False, "prioridade": "First in list", "clicar_atras": True, "criaturas": [],
+                  "modo": "Client", "tecla_chase": "Nenhum", "tecla_stand": "Nenhum", "distancia": 3},
     "cavebot": {"rota": [], "nome": "", "gravando": False, "distancia": 4, "corda": "Nenhum",
                 "parar_atacar": True},
 }

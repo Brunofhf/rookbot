@@ -180,13 +180,18 @@ def _molde(texto):
     return _moldes[texto]
 
 
-def _acertos(m, mo):
+def _acertos(m, mo, folga=0.0):
+    """Onde o molde bate. folga=0: exato (±2 px); folga=0.15: aceita 15% de diferença (tela suavizada)."""
     import cv2
     if m.shape[0] < mo[0].shape[0] or m.shape[1] < mo[0].shape[1]:
         return []
     on = cv2.matchTemplate(m, mo[0], cv2.TM_CCORR)
     fora = cv2.matchTemplate(m, mo[1], cv2.TM_CCORR)
-    ys, xs = np.where((on >= mo[2] - 2) & (fora <= 3))
+    if folga:
+        ok = (on >= mo[2] * (1 - folga)) & (fora <= mo[1].sum() * folga)
+    else:
+        ok = (on >= mo[2] - 2) & (fora <= 3)
+    ys, xs = np.where(ok)
     vistos = []  # vários acertos colados (1 px) contam como um
     for y, x in zip(ys, xs):
         if all(abs(y - y2) > 3 or abs(x - x2) > 3 for y2, x2 in vistos):
@@ -370,3 +375,79 @@ def achar_minimapa(img):
     while y1 < ok.shape[0] and cheio_c(y1):
         y1 += 1
     return [int(x0 + x_ini), int(y0), int(x1 - 1 + x_ini), int(y1 - 1)]
+
+
+# ------------------------------------------------------ alvo na tela do jogo ---
+def _tamanho_sqm(jogo):
+    return (jogo[2] - jogo[0] + 1) / 15.0, (jogo[3] - jogo[1] + 1) / 11.0
+
+
+def alvo_na_tela(img, jogo):
+    """(dx, dy) em sqm do monstro atacado em relação ao personagem, pelo quadrado vermelho escuro
+    em volta dele na tela do jogo; None se não vê. O quadrado é oco (lava e sangue não contam)."""
+    a = _recorte(img, jogo)
+    if a is None:
+        return None
+    tw, th = _tamanho_sqm(jogo)
+    a = a.astype(np.int16)
+    # quadrado na tela: vermelho puro (~180, 3, 3); chão de terra avermelhada (~145, 52, 34) não conta
+    verm = (a[..., 0] > 130) & (a[..., 1] < 45) & (a[..., 2] < 45)
+    h, w = verm.shape
+    lado = int(round(min(tw, th)))
+    minimo = int(lado * 0.7)
+    # lados verticais do quadrado: trechos de coluna do tamanho de um sqm (lava é bem maior)
+    melhor = None
+    for x in range(w):
+        d = np.diff(np.concatenate(([0], verm[:, x].astype(np.int8), [0])))
+        for ya, yb in zip(np.where(d == 1)[0], np.where(d == -1)[0] - 1):
+            n = yb - ya + 1
+            if not (minimo <= n <= lado + 6):
+                continue
+            for sentido in (1, -1):  # 1: é o lado esquerdo; -1: é o lado direito
+                # largura: o trecho do lado de cima/baixo que sai desta coluna (o quadrado pode não ser
+                # exatamente quadrado quando a tela do jogo está esticada)
+                larg = 0
+                for yy in (ya, ya + 1, yb - 1, yb):
+                    lin = verm[yy, x:] if sentido == 1 else verm[yy, :x + 1][::-1]
+                    k = int(np.argmin(lin)) if not lin.all() else len(lin)
+                    larg = max(larg, k)
+                if not (minimo <= larg <= lado + 6):
+                    larg = n
+                xa, xb = (x, min(w, x + larg)) if sentido == 1 else (max(0, x - larg + 1), x + 1)
+                topo = verm[ya:ya + 3, xa:xb].any(axis=0).mean()
+                base = verm[yb - 2:yb + 1, xa:xb].any(axis=0).mean()
+                outro = verm[ya:yb + 1, (xb - 3 if sentido == 1 else xa):(xb if sentido == 1 else xa + 3)]
+                outro = outro.any(axis=1).mean() if outro.size else 0
+                if int(topo >= 0.75) + int(base >= 0.75) + int(outro >= 0.5) < 2:  # 3 lados (um pode estar coberto)
+                    continue
+                m = max(4, min(n, larg) // 4)
+                miolo = verm[ya + m:yb - m, xa + m:xb - m]
+                if not miolo.size or miolo.mean() > 0.65:
+                    continue
+                nota = 1 + topo + base + outro - miolo.mean()
+                if melhor is None or nota > melhor[0]:
+                    melhor = (nota, (xa + xb) / 2.0, (ya + yb) / 2.0)
+    if melhor is None:
+        return None
+    _, cx, cy = melhor
+    return int(cx // tw) - 7, int(cy // th) - 5
+
+
+def nomes_na_tela(img, jogo, texto):
+    """[(dx, dy)] em sqm de cada criatura com esse nome na tela do jogo (nome em cima dela, com contorno)."""
+    mo = _molde(texto)
+    a = _recorte(img, jogo)
+    if mo is None or a is None:
+        return []
+    tw, th = _tamanho_sqm(jogo)
+    a = a.astype(np.int16)
+    # nome colorido (verde, amarelo, vermelho conforme a vida); o chão cinza não conta
+    m = ((a.max(axis=-1) > 80) & (a.max(axis=-1) - a.min(axis=-1) > 70)).astype(np.float32)
+    out = []
+    for y, x in _acertos(m, mo, 0.12):
+        cx = x + mo[0].shape[1] / 2.0
+        cy = y + mo[0].shape[0] + th * 0.55  # o nome fica um pouco acima do sqm da criatura
+        p = (int(cx // tw) - 7, int(cy // th) - 5)
+        if p != (0, 0) and p not in out:
+            out.append(p)
+    return out

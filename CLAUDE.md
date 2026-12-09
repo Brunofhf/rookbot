@@ -105,6 +105,14 @@ Actions (Releases) e peça o resultado.
   cliente já guarda o modo; dá para escolher lá), Kite, rota automática pelo minimapa (usuário concordou
   que o gravador bom basta).
 
+- v0.11 (9/12/2026), pedido "faz todas agora": **Targeting** ganhou Priority **Nearest** (procura o nome da
+  criatura em cima dela na tela do jogo, `vision.nomes_na_tela`, molde da fonte com folga 12%; se não achar,
+  fica a ordem da Battle List) e **Mode** geral + por criatura (botão "Mode": Default/Client/Chase/Stand/Keep
+  distance). Chase/Stand = o bot aperta a tecla que o usuário pôs no Hotkeys do cliente (Chase key/Stand key;
+  de novo a cada 30 s). **Keep distance** = Stand + passos com as setas (`win.SETAS`) quando o alvo (quadrado
+  vermelho puro na tela, `vision.alvo_na_tela`, conferido nos prints 24-29) fica a menos de Distance sqm;
+  se o passo não afastou, tenta outra direção. Nearest e kite não testados no jogo (prints webp com perda).
+
 ## Pendências
 - 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a
   fonte usava o vão padrão do r → agora cada letra tem "depois" (lado direito) e "esq" (lado esquerdo; f e t
@@ -157,7 +165,7 @@ Actions (Releases) e peça o resultado.
   Pondox"), por isso "ainda não visto". Tem que adicionar com o Severino escolhido no bot. Conferir na
   próxima versão; talvez deixar a lista do Targeting mostrar de qual personagem é mais claramente.
   9/12 (print 25.webp): com o Severino escolhido, Training Machine RECONHECIDO (v0.9 ok).
-- Pedido: prioridade "Nearest" (mais perto). Hoje "First in list" pega um trainer longe. Paliativo dado:
+- (Feito na v0.11) Pedido: prioridade "Nearest" (mais perto). Hoje "First in list" pega um trainer longe. Paliativo dado:
   ordenar a Battle List do cliente por distância (botão ▼ da Battle List → Sort by distance) e usar
   "First in list". Na próxima versão: opção "Nearest" + dica na tela (ou achar o monstro na tela do jogo
   pela barrinha de vida/nome e medir a distância até o centro).
