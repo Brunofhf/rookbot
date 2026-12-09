@@ -68,6 +68,8 @@ Actions (Releases) e peça o resultado.
   Cordinate…" vermelha centrada embaixo do personagem; "Cooldown Bosses!", "Daily Reward" laranja nos objetos).
   Corrigir: só tocar se a frase começar com "Sistema Anti-Bot" (comparar formato das letras). Pedir print
   real de um check. Prints em `/tmp/.../images/9.png` e `10.png` (podem sumir).
+- Também dispara ao levar dano: sangue vermelho no chão em volta do personagem + números de dano + vários
+  monstros juntos (print images/12.png). Mais um motivo para exigir o texto "Sistema Anti-Bot".
 - Achador não achou "brown mushroom" na barra (F12, quantidade 100): o sprite é o mesmo, mas o texto "F12"
   (em cima, à esquerda) e o "100" (embaixo, largo) cobrem o ícone; a máscara só tira o canto de baixo à
   direita. Corrigir: ignorar as linhas de cima (rótulo da tecla) e as de baixo inteiras (quantidade), ou
