@@ -97,6 +97,10 @@ Actions (Releases) e peça o resultado.
   (2) com o gravador ligado e sem posição, mostrar aviso claro "não sei onde você está: marque o Minimap em
   Settings → Posições" em vez de só "Pos: ?". Obs.: o mapa explorado é relido a cada 1 min; área nunca
   explorada só entra depois que o cliente salva o arquivo do minimapa.
+- Pedido 9/12: diminuir o tempo entre runas de ataque. Hoje: regra com Delay (espera_ms, padrão 2000) e só
+  usa quando já vê o quadrado vermelho (atacando). O jogo tem ~2 s de exhausted para runa ("You are
+  exhausted." apareceu no print 26). Ideias: padrão 1000-1200 ms e tentar de novo logo se não foi
+  (medir pelo cooldown da barra: slot escurecido = usou); usar a runa já no mesmo passo do clique de ataque.
 - Compatibilidade: o usuário está salvando rotas do CaveBot (`rookbot_dados/rotas/*.json`) e configs de
   personagem; versões novas têm que continuar lendo esses arquivos (não mudar o formato sem converter).
 - Pedir print real de um check (cor e se aparece no Server Log/tela) para confirmar o alarme.
