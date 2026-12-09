@@ -99,6 +99,12 @@ Actions (Releases) e peça o resultado.
   conhecido / tolerar o escurecido do cooldown.
 - "All Creatures" já funciona como "todos menos os com ✘" para monstros reconhecidos; explicar. O botão
   "✔/✘" também vira quadrado (mesmo problema de símbolo do ↻).
+- Maker com o jogo MINIMIZADO (pedido 9/12: um char joga, o outro fica no trainer runando; às vezes invertem).
+  Atrás de outra janela já funciona (PrintWindow). Minimizado o print vem vazio → hoje para ("Jogo minimizado").
+  Plano: "modo minimizado" — sem enxergar, magia por tempo (intervalo aprendido enquanto visível: tempo entre
+  um cast e a mana voltar ao valor; ou campo "a cada X s") e comida por minutos; cura/ataque/cavebot
+  desligados. Testar se PostMessage (WM_CHAR + Enter) funciona na janela do Qt minimizada.
+  Lembrar: "Clicar com o jogo atrás" marcado, senão clicar no item traz a janela para frente e rouba o foco.
 - Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes, Food (item na barra) e Spells (rune maker adori min vis) funcionando;
   dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
