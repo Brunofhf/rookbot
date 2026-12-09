@@ -100,6 +100,11 @@ Actions (Releases) e peça o resultado.
 - Spell por tempo (utani hur a cada 60 s): já funciona com Delay 60000 ms + MP >= 60 pontos; o problema era
   "Max mana" errado (Pondox = 180, não 175). Ideia: ler o "148/180" da barra de mana e preencher sozinho;
   mostrar Delay em segundos.
+- Training Machine (Severino no trainer, print 24.webp): usuário quer que o Targeting considere. Nome verde na
+  Battle List, fora do bestiário; digitado na lista ele entra no reconhecedor, e todas as letras já estão na
+  fonte → a v0.9 deve reconhecer. Atenção: no print ele adicionou na lista do PONDOX (janela "Rookbot ·
+  Pondox"), por isso "ainda não visto". Tem que adicionar com o Severino escolhido no bot. Conferir na
+  próxima versão; talvez deixar a lista do Targeting mostrar de qual personagem é mais claramente.
 - Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes, Food (item na barra) e Spells (rune maker adori min vis) funcionando;
   dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
 - Aviso: publicar (push) dispara o build e troca o .exe do release.
