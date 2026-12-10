@@ -10,6 +10,7 @@ arquivos ainda não foram salvos.
 import glob
 import os
 import re
+import threading
 import time
 
 import numpy as np
@@ -25,6 +26,46 @@ _NOME_BASE = re.compile(r"mapa_(\d+)_(\d+)_(\d+)\.png$")
 LIMITE = 300.0             # diferença média aceita com cores exatas (dá ~0)
 LIMITE_TOLERANTE = 1500.0  # print com perda dá ~950
 MIN_PIXELS = 120
+_TRAVA = threading.Lock()
+
+
+def pasta_compartilhada():
+    """Mapa explorado de TODOS os personagens/clientes juntos (o que um explorou, todos reconhecem)."""
+    from . import config
+    return os.path.join(config.PASTA, "mapa_explorado")
+
+
+def juntar_no_compartilhado(pasta_cliente, vistos):
+    """Copia o que o cliente salvou para o mapa compartilhado, pixel a pixel (não apaga o que já tinha)."""
+    from PIL import Image
+    destino = pasta_compartilhada()
+    for f in glob.glob(os.path.join(pasta_cliente, "minimap", "Minimap_Color_*.png")):
+        try:
+            mt = os.path.getmtime(f)
+        except OSError:
+            continue
+        if vistos.get(f) == mt:
+            continue
+        try:
+            novo = _ler_png(f)
+            with _TRAVA:
+                os.makedirs(destino, exist_ok=True)
+                alvo = os.path.join(destino, os.path.basename(f))
+                if os.path.exists(alvo):
+                    junto = _ler_png(alvo)
+                    if junto.shape == novo.shape:
+                        tem = novo.any(axis=2)
+                        if not (junto[tem] != novo[tem]).any():
+                            vistos[f] = mt
+                            continue
+                        junto[tem] = novo[tem]
+                        novo = junto
+                tmp = alvo + ".tmp.png"
+                Image.fromarray(novo).save(tmp)
+                os.replace(tmp, alvo)
+            vistos[f] = mt
+        except (OSError, ValueError):
+            pass
 
 
 def _ler_png(caminho):
@@ -41,6 +82,7 @@ class Mapa:
         self.zoom = None         # pixels por quadrado no minimapa da tela (descoberto sozinho)
         self._modo = None        # (zoom, fase y, fase x) quando as cores vêm suavizadas
         self._lento = -1e9
+        self._vistos = {}        # arquivo do cliente -> data em que já foi copiado
 
     # ------------------------------------------------------------ carregar ---
     def carregar(self, pasta_cliente=None, forcar=False):
@@ -57,12 +99,17 @@ class Mapa:
                 x, y, z = map(int, m.groups())
                 pedacos.setdefault(z, []).append((x, y, _ler_png(f), 0))
         if self.pasta:
-            for f in glob.glob(os.path.join(self.pasta, "minimap", "Minimap_Color_*.png")):
+            juntar_no_compartilhado(self.pasta, self._vistos)
+        pastas = [pasta_compartilhada()]
+        if self.pasta:
+            pastas.append(os.path.join(self.pasta, "minimap"))  # o do próprio cliente por cima (mais novo)
+        for i, pasta in enumerate(pastas, 1):
+            for f in glob.glob(os.path.join(pasta, "Minimap_Color_*.png")):
                 m = _NOME.search(f)
                 if m:
                     x, y, z = map(int, m.groups())
                     try:
-                        pedacos.setdefault(z, []).append((x, y, _ler_png(f), 1))
+                        pedacos.setdefault(z, []).append((x, y, _ler_png(f), i))
                     except OSError:
                         pass
         andares = {}

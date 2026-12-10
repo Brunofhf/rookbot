@@ -140,6 +140,12 @@ Actions (Releases) e peça o resultado.
   dentro: Área de Trabalho/rookbot_dados/rookbot_dados) → voltou a regra da 0.12.1 (exe dentro de uma pasta
   rookbot_dados = usa ela), sem juntar pastas.
 
+- v0.12.6 (10/12, print 40.webp): Pondox "não reconheci o minimapa" em partes da cave de dwarf que o
+  Severino gravou (cada personagem roda num cliente/pasta diferente; o mapa explorado é por cliente, e o
+  cliente traz de fábrica só o andar 7). Agora `mapa.juntar_no_compartilhado` copia os `Minimap_Color_*` de
+  todo cliente para `rookbot_dados/mapa_explorado` (pixel a pixel, só quando o arquivo muda) e todos os
+  personagens leem dali: o que um explorou, os outros reconhecem.
+
 ## Pendências
 - 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a
   fonte usava o vão padrão do r → agora cada letra tem "depois" (lado direito) e "esq" (lado esquerdo; f e t
