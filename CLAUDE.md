@@ -125,6 +125,12 @@ Actions (Releases) e peça o resultado.
   quando todos os bots estão OFF (ou Settings → Update now); confere a cada 30 min. **Precisa do repositório
   público** (o dono escolheu deixar o rookbot público em 10/12); sem isso o download dá 404.
 
+- v0.12.2 (10/12, print 31.webp): Severino parou de atacar com 3 Dwarfs na Battle List porque o jogo abriu
+  Player Guide/Quest Tracker no painel e a **Battle List desceu** (região salva ficou em cima das outras
+  janelas → 0 entradas). `Motor._seguir_battle`: confere o título "Battle List" (fonte do jogo) 22 px à
+  esquerda/8 acima da região; se sumiu, procura na tela (no máx. a cada 5 s, ~0,15 s) e move a região mantendo
+  o tamanho. v0.12.1: .exe dentro da `rookbot_dados` usa a própria pasta.
+
 ## Pendências
 - 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a
   fonte usava o vão padrão do r → agora cada letra tem "depois" (lado direito) e "esq" (lado esquerdo; f e t

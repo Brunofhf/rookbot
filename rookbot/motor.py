@@ -154,6 +154,28 @@ class Motor:
             notificar.enviar_depois(g["tg_token"], g["tg_chat"], f"⚠️ {self.personagem}: {texto}",
                                     None if jogo is None else jogo.copy())
 
+    def _seguir_battle(self, img, reg):
+        """A Battle List muda de lugar quando o jogo abre outra janela no painel (Player Guide, Quest Tracker...).
+        Confere o título "Battle List" onde ele deveria estar; se sumiu, procura na tela (no máx. a cada 5 s)
+        e move a região, mantendo largura e altura."""
+        if "battle" in self.avisos and time.monotonic() - self._t.get("aviso_battle", 0) > 15:
+            self.avisos.pop("battle", None)
+        b = reg["battle"]
+        perto = [b[0] - 10, b[1] - 22, b[0] + 120, b[1] + 6]  # onde o título fica (22 px à direita, 8 acima)
+        if vision.achar_rotulo(img, "Battle List", perto):
+            return
+        if not self._pronto("achar_battle", 5.0):
+            return
+        r = vision.achar_rotulo(img, "Battle List")
+        if not r:
+            return
+        x0, y0 = r[0] - 22, r[1] + 8
+        if (x0, y0) != (b[0], b[1]):
+            reg["battle"] = [x0, y0, x0 + b[2] - b[0], min(img.shape[0] - 1, y0 + b[3] - b[1])]
+            self.salvar()
+            self.avisos["battle"] = "A Battle List mudou de lugar: achei e segui."
+            self._t["aviso_battle"] = time.monotonic()
+
     def modulo_ligado(self, mod):
         return bool(self.cfg["ligado"].get(mod))
 
@@ -367,6 +389,7 @@ class Motor:
         reg = cfg["regioes"]
         vida = vision.porcentagem_barra(img, reg["vida"])
         mana = vision.porcentagem_barra(img, reg["mana"])
+        self._seguir_battle(img, reg)
         battle = vision.entradas_battle(img, reg["battle"])
 
         # alarme do !check: só quando aparece uma frase VERMELHA nova que começa com "Sistema Anti"
