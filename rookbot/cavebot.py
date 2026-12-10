@@ -82,6 +82,10 @@ class CaveBot:
         self._lutava = False      # estava parado para matar na volta anterior
         self._pulos = 0           # waypoints pulados seguidos
         self._desvio = 0          # tentativas de desviar de algo no caminho
+        self._boa = None          # (posição, info) da última vez que reconheceu o minimapa
+        self._perdido = None      # desde quando não reconhece o minimapa
+        self._ok = None           # índice do último waypoint onde chegou (lugar conhecido)
+        self._volta = None        # (índice para onde está voltando, hora do clique, tentativas)
 
     @property
     def cfg(self):
@@ -124,6 +128,10 @@ class CaveBot:
             pos, info = self._procurar_minimapa(img, info)
         if pos is None:
             self.info = None
+            if self._perdido is None:
+                self._perdido = time.monotonic()
+            if self._volta is not None:
+                return None  # o aviso de "voltando ao waypoint" fica na tela
             self.aviso = (f"Não sei onde você está ({info}). Deixe o minimapa aberto; se não resolver, "
                           f"marque o Minimap em Settings → Posições.")
             return None
@@ -132,6 +140,8 @@ class CaveBot:
         if "minimapa" in self.m.avisos and time.monotonic() - getattr(self, "_procurou", 0) > 15:
             self.m.avisos.pop("minimapa", None)
         self.pos, self.info = pos, info
+        self._boa = (pos, info)
+        self._perdido = None
         if pos != self._mov[0]:
             self._mov = (pos, time.monotonic())
         return pos
@@ -292,7 +302,15 @@ class CaveBot:
             self._wp_desde = None  # o tempo da luta não conta para pular o waypoint
             return
         if pos is None:
+            self._voltar_conhecido()
             return
+        if self._volta is not None:  # reconheceu de novo: segue a rota do waypoint mais perto
+            self._volta = None
+            j = self._mais_perto(pos)
+            if j is not None:
+                self.indice = j
+                self._wp_desde = None
+            self.aviso = f"CaveBot: me achei de novo em {pos[0]}, {pos[1]}. Seguindo a rota."
         if self._lutava:
             self._lutava = False
             self._retomar(pos)
@@ -321,6 +339,7 @@ class CaveBot:
         if wp["tipo"] == "walk":
             if d <= 1:
                 self._pulos = 0
+                self._ok = self.indice
                 self.aviso = ""
                 self._proximo()
                 return
@@ -349,6 +368,45 @@ class CaveBot:
             return
         self._t_acao = agora
         self._mudar_andar(img, pos, wp)
+
+    def _voltar_conhecido(self):
+        """Não reconheço o minimapa aqui: em vez de parar, volto para o último waypoint onde cheguei
+        (um lugar que o bot conhece), contando a partir da última posição reconhecida. Se não der,
+        tenta os waypoints de antes."""
+        if self._boa is None or self._perdido is None:
+            return
+        agora = time.monotonic()
+        if agora - self._perdido < 3.0:
+            return  # pode ser só um instante (minimapa coberto, tela carregando)
+        rota = self.cfg["rota"]
+        ultima, info = self._boa
+        if self._volta is None:
+            j = self._ok if self._ok is not None else (self._mais_perto(ultima) or 0)
+            self._volta = (j % len(rota), 0.0, 0)
+        j, hora, tent = self._volta
+        if agora - hora < 3.0:
+            return
+        if tent >= 4:  # 4 cliques e nada: tenta o waypoint de antes, no mesmo andar
+            for k in range(1, len(rota)):
+                i = (j - k) % len(rota)
+                if rota[i]["z"] == ultima[2]:
+                    j = i
+                    break
+            tent = 0
+        wp = rota[j]
+        if wp["z"] != ultima[2]:
+            i = self._mais_perto(ultima)
+            if i is None:
+                return
+            j, wp = i, rota[i]
+        guardado = self.info
+        self.info = info  # o minimapa não muda de lugar nem de zoom
+        x, y, _ = self._minimapa(wp["x"] - ultima[0], wp["y"] - ultima[1])
+        self.info = guardado
+        self._clicar(x, y)
+        self._volta = (j, agora, tent + 1)
+        self.aviso = (f"CaveBot: não reconheço este lugar no minimapa. Voltando ao waypoint {j + 1} "
+                      f"({wp['x']}, {wp['y']}), que eu conheço.")
 
     def _tentativas(self, wp):
         para = wp["para"]

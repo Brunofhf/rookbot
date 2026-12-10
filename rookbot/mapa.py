@@ -83,6 +83,28 @@ class Mapa:
         self._modo = None        # (zoom, fase y, fase x) quando as cores vêm suavizadas
         self._lento = -1e9
         self._vistos = {}        # arquivo do cliente -> data em que já foi copiado
+        self._extra = {}         # z -> (ref float, ref², explorado 1 canal, explorado 3 canais)
+
+    def _prep(self, z):
+        if z not in self._extra:
+            ref = self.andares[z][2].astype(np.float32)
+            k = ref.any(axis=2).astype(np.float32)
+            self._extra[z] = (ref, ref * ref, k, np.repeat(k[..., None], 3, axis=2))
+        return self._extra[z]
+
+    @staticmethod
+    def _comparar(r, r2, k, k3, t, m3, m1):
+        """Diferença média só onde o mapa salvo conhece o lugar (o que a tela mostra e o arquivo ainda
+        não tem não conta). Devolve (nota, x, y); lugar com menos de 60% conhecido não vale."""
+        a = cv2.matchTemplate(r2, m3, cv2.TM_CCORR)
+        b = cv2.matchTemplate(r, m3 * t, cv2.TM_CCORR)
+        c = cv2.matchTemplate(k3, m3 * t * t, cv2.TM_CCORR)
+        n = cv2.matchTemplate(k, m1, cv2.TM_CCORR)
+        nota = (a - 2 * b + c) / np.maximum(n * 3, 1)
+        nota[n < 0.6 * float(m1.sum())] = 1e12
+        nota = np.nan_to_num(nota, nan=1e12, posinf=1e12)
+        mn, _, loc, _ = cv2.minMaxLoc(nota)
+        return mn, loc[0], loc[1]
 
     # ------------------------------------------------------------ carregar ---
     def carregar(self, pasta_cliente=None, forcar=False):
@@ -126,6 +148,7 @@ class Mapa:
                 alvo[novo] = im[novo]
             andares[z] = (x0, y0, img)
         self.andares = andares
+        self._extra = {}
 
     # -------------------------------------------------------------- leitura ---
     @staticmethod
@@ -183,9 +206,10 @@ class Mapa:
                         r2 = self._localizar(mini, regiao, ultimo, s2, fy, fx, exato=False)
                         if r2[0] is not None and (r[0] is None or r2[1]["nota"] < r[1]["nota"]):
                             r = r2
-                if r[0] is not None:
-                    self._modo = (r[1]["zoom"], r[1]["fase"][0], r[1]["fase"][1])
-                    break
+                if r[0] is not None and r[1]["nota"] < LIMITE_TOLERANTE * 0.3:
+                    break  # muito bom: não precisa testar os outros zooms
+            if r[0] is not None:
+                self._modo = (r[1]["zoom"], r[1]["fase"][0], r[1]["fase"][1])
         return r
 
     def _localizar(self, mini, regiao, ultimo, s, py, px, exato):
@@ -208,8 +232,8 @@ class Mapa:
         tx = int((cruz[0] - px) // s)
         ty = int((cruz[1] - py) // s)
         t = modelo.astype(np.float32)
-        m3 = np.repeat(masc[..., None], 3, axis=2).astype(np.float32)
-        n = float(masc.sum() * 3)
+        m1 = masc.astype(np.float32)
+        m3 = np.repeat(m1[..., None], 3, axis=2)
 
         ordem = sorted(self.andares, key=lambda z: (0 if ultimo and z == ultimo[2] else 1,
                                                    abs(z - (ultimo[2] if ultimo else 7))))
@@ -217,6 +241,7 @@ class Mapa:
         bom = LIMITE / 4 if exato else LIMITE_TOLERANTE * 0.8  # bom o bastante: para de procurar
         for z in ordem:
             ax, ay, ref = self.andares[z]
+            pr = self._prep(z)
             cortes = []
             if ultimo and z == ultimo[2]:  # perto de onde estava: rápido
                 cx, cy = ultimo[0] - ax - tx, ultimo[1] - ay - ty
@@ -226,18 +251,15 @@ class Mapa:
             for corte in cortes:
                 if corte:
                     jx, jy = corte
-                    area = ref[jy:jy + h + 24, jx:jx + w + 24]
+                    partes = [q[jy:jy + h + 24, jx:jx + w + 24] for q in pr]
                 else:
                     jx = jy = 0
-                    area = ref
-                if area.shape[0] < h or area.shape[1] < w:
+                    partes = pr
+                if partes[0].shape[0] < h or partes[0].shape[1] < w:
                     continue
-                res = cv2.matchTemplate(area.astype(np.float32), t, cv2.TM_SQDIFF, mask=m3)
-                res = np.nan_to_num(res, nan=1e12, posinf=1e12)
-                mn, _, loc, _ = cv2.minMaxLoc(res)
-                nota = mn / n
+                nota, lx, ly = self._comparar(*partes, t, m3, m1)
                 if melhor is None or nota < melhor[0]:
-                    melhor = (nota, z, loc[0] + jx, loc[1] + jy)
+                    melhor = (nota, z, lx + jx, ly + jy)
                 if nota < bom:
                     break
             if melhor and melhor[0] < bom:

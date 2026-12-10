@@ -145,6 +145,13 @@ Actions (Releases) e peça o resultado.
   cliente traz de fábrica só o andar 7). Agora `mapa.juntar_no_compartilhado` copia os `Minimap_Color_*` de
   todo cliente para `rookbot_dados/mapa_explorado` (pixel a pixel, só quando o arquivo muda) e todos os
   personagens leem dali: o que um explorou, os outros reconhecem.
+- v0.12.7 (10/12, print 43.webp): a causa real era outra: o mapa salvo TINHA a cave (marcas verdes iguais),
+  mas a tela mostrava corredores que o arquivo ainda não tinha (preto no salvo) e isso estragava a nota.
+  `Mapa._comparar`: diferença média só onde o salvo conhece o lugar (4 matchTemplate TM_CCORR), exige 60%
+  conhecido. Busca tolerante testa todos os zooms e fica com o melhor (antes aceitava andar errado). No print:
+  32012, 32285, 8 = waypoint 5 (zoom 4). CaveBot perdido >3 s: `_voltar_conhecido` clica no minimapa rumo ao
+  último waypoint alcançado (conta a partir da última posição reconhecida); 4 cliques sem se achar → waypoint
+  anterior; quando reconhece de novo, segue do waypoint mais perto.
 
 ## Pendências
 - 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a
