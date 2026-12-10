@@ -136,8 +136,9 @@ Actions (Releases) e peça o resultado.
   acha as barrinhas de vida (borda preta ~31x4 px, não escala) em cima das criaturas → (dx, dy, vida%);
   `_mais_perto` liga a mais perto da tela à entrada da Battle List com a mesma vida (±12); `_trocar_para_perto`:
   atacando um a 3+ sqm e tem um colado (1 sqm) → troca (no máx. a cada 3 s). Testado no print: 97% colado →
-  2ª entrada (100%). **Pasta duplicada** (print 32): `config._pasta` usa a rookbot_dados de fora quando o .exe
-  está em rookbot_dados/rookbot_dados; `juntar_pasta_duplicada` copia as rotas de dentro para fora (.bak).
+  2ª entrada (100%). v0.12.4 (print 34): o usuário QUER usar a pasta onde o .exe está (a de
+  dentro: Área de Trabalho/rookbot_dados/rookbot_dados) → voltou a regra da 0.12.1 (exe dentro de uma pasta
+  rookbot_dados = usa ela), sem juntar pastas.
 
 ## Pendências
 - 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a
