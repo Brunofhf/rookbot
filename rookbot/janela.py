@@ -168,6 +168,7 @@ class Janela:
         self.root.after(4000, self._listar_sempre)
         self.root.after(200, self._atualizar)
         atualizar.limpar_antigo()
+        self.root.after(15000, atualizar.limpar_antigo)  # o .exe velho pode ainda estar fechando
         self.atu = atualizar.Atualizador()
         self.root.after(3000, self._ver_atualizacao)
         self.root.protocol("WM_DELETE_WINDOW", self._fechar)
