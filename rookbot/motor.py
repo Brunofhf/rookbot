@@ -660,23 +660,44 @@ class Motor:
         self._kite = (alvo, i, agora)
         self._passo_t = agora
 
-    def _mais_perto(self, img, alvos, nomes):
-        """Ordena os alvos pela distância na tela do jogo (nome da criatura em cima dela)."""
+    def _na_tela(self, img):
+        """Criaturas na tela do jogo pela barrinha de vida: [(distância, vida%)] da mais perto para a mais longe."""
         jogo = self.cfg["regioes"].get("jogo")
         if not jogo:
-            return alvos
-        dist = {}
-        for e in alvos:
-            n = nomes.get(id(e))
-            if n in dist:
-                continue
-            c = self.criatura(n) or {}
-            pos = vision.nomes_na_tela(img, jogo, c.get("nome") or n.title())
-            dist[n] = min((max(abs(x), abs(y)) for x, y in pos), default=99)
-        if all(v == 99 for v in dist.values()):
-            return alvos  # não achei na tela: fica a ordem da Battle List
-        # estável: entre os de mesmo nome, vale a ordem da Battle List (ordene a do cliente por distância)
-        return sorted(alvos, key=lambda e: dist.get(nomes.get(id(e)), 99))
+            return []
+        bs = [(max(abs(dx), abs(dy)), v) for dx, dy, v in vision.barras_na_tela(img, jogo) if (dx, dy) != (0, 0)]
+        return sorted(bs)
+
+    def _mais_perto(self, img, alvos, nomes=None):
+        """Põe na frente o alvo da Battle List que é a criatura mais perto na tela.
+        Liga as duas pela vida (a barrinha da tela e a da Battle List mostram a mesma %); empate = ordem da lista
+        (deixe a Battle List do jogo ordenada por distância)."""
+        tela = self._na_tela(img)
+        for dist, vida in tela:
+            casa = min(alvos, key=lambda e: abs(e["vida"] - vida))
+            if abs(casa["vida"] - vida) <= 12:
+                return [casa] + [e for e in alvos if e is not casa]
+        return alvos
+
+    def _trocar_para_perto(self, img, battle, ids, alvo_atual):
+        """Nearest: atacando um longe (3+ sqm) e tem um colado em você (1 sqm)? Troca para o colado."""
+        jogo = self.cfg["regioes"].get("jogo")
+        if not jogo or not self._pronto("troca_perto", 3.0, marcar=False):
+            return
+        alvo = vision.alvo_na_tela(img, jogo)
+        if alvo is None or max(abs(alvo[0]), abs(alvo[1])) < 3:
+            return
+        colados = [v for d, v in self._na_tela(img) if d <= 1]
+        if not colados:
+            return
+        outros = [e for e, n in zip(battle, ids) if n and e is not alvo_atual and (self.criatura(n) or {}).get("atacar")]
+        for vida in colados:
+            casa = min(outros, key=lambda e: abs(e["vida"] - vida), default=None)
+            if casa is not None and abs(casa["vida"] - vida) <= 12:
+                self._t["troca_perto"] = time.monotonic()
+                x, y = casa["clique"]
+                win.clique(self.hwnd, x, y, trazer_para_frente=not self.cfg["targeting"]["clicar_atras"])
+                return
 
     def _ataque(self, img, battle, lig):
         t = self.cfg["targeting"]
@@ -702,8 +723,11 @@ class Motor:
             self._clique = None
             self._falhas = 0
             if lig["targeting"]:
-                alvo = next((n for e, n in zip(battle, ids) if vision.esta_atacando(img, e)), None)
+                atual = next((e for e in battle if vision.esta_atacando(img, e)), None)
+                alvo = next((n for e, n in zip(battle, ids) if e is atual), None)
                 self._modo_ataque(img, self.modo_de(alvo))
+                if t["prioridade"] == "Nearest" and len(battle) > 1:
+                    self._trocar_para_perto(img, battle, ids, atual)
             if lig["runes"]:
                 # a barra é o relógio: usa assim que a runa sai do cooldown (Delay = tempo mínimo)
                 for r in self.cfg["runes"]["regras"]:

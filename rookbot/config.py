@@ -8,7 +8,43 @@ import sys
 
 _ONDE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else sys.argv[0]))
 # o .exe ao lado da pasta rookbot_dados; se alguém pôs o .exe DENTRO dela, usa ela mesma (não cria outra zerada)
-PASTA = _ONDE if os.path.basename(_ONDE).lower() == "rookbot_dados" else os.path.join(_ONDE, "rookbot_dados")
+def _pasta():
+    nome = os.path.basename(_ONDE).lower()
+    if nome != "rookbot_dados":
+        return os.path.join(_ONDE, "rookbot_dados")
+    pai = os.path.dirname(_ONDE)
+    # rookbot_dados/rookbot_dados (pasta criada sem querer): a de fora é a de verdade
+    return pai if os.path.basename(pai).lower() == "rookbot_dados" else _ONDE
+
+
+PASTA = _pasta()
+
+
+def juntar_pasta_duplicada():
+    """Uma versão antiga, com o .exe dentro da rookbot_dados, criou outra rookbot_dados lá dentro e gravou rotas
+    nela. Copia essas rotas para a pasta de verdade (a mais nova ganha; a antiga fica como .bak)."""
+    import shutil
+    dentro = os.path.join(PASTA, "rookbot_dados", "rotas")
+    fora = os.path.join(PASTA, "rotas")
+    if not os.path.isdir(dentro):
+        return 0
+    os.makedirs(fora, exist_ok=True)
+    n = 0
+    for f in os.listdir(dentro):
+        if not f.endswith(".json"):
+            continue
+        a, b = os.path.join(dentro, f), os.path.join(fora, f)
+        try:
+            if not os.path.exists(b):
+                shutil.copy2(a, b)
+                n += 1
+            elif os.path.getmtime(a) > os.path.getmtime(b) + 1:
+                shutil.copy2(b, b + ".bak")
+                shutil.copy2(a, b)
+                n += 1
+        except OSError:
+            pass
+    return n
 
 VERSAO_CFG = 3
 

@@ -131,6 +131,14 @@ Actions (Releases) e peça o resultado.
   esquerda/8 acima da região; se sumiu, procura na tela (no máx. a cada 5 s, ~0,15 s) e move a região mantendo
   o tamanho. v0.12.1: .exe dentro da `rookbot_dados` usa a própria pasta.
 
+- v0.12.3 (10/12, print 33.webp): **Nearest** pelo nome na tela falhava (webp e nomes iguais: dois "Dwarf"
+  davam a mesma distância → ordem da lista → atacou um a 4 sqm com outro colado). Agora `vision.barras_na_tela`
+  acha as barrinhas de vida (borda preta ~31x4 px, não escala) em cima das criaturas → (dx, dy, vida%);
+  `_mais_perto` liga a mais perto da tela à entrada da Battle List com a mesma vida (±12); `_trocar_para_perto`:
+  atacando um a 3+ sqm e tem um colado (1 sqm) → troca (no máx. a cada 3 s). Testado no print: 97% colado →
+  2ª entrada (100%). **Pasta duplicada** (print 32): `config._pasta` usa a rookbot_dados de fora quando o .exe
+  está em rookbot_dados/rookbot_dados; `juntar_pasta_duplicada` copia as rotas de dentro para fora (.bak).
+
 ## Pendências
 - 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a
   fonte usava o vão padrão do r → agora cada letra tem "depois" (lado direito) e "esq" (lado esquerdo; f e t

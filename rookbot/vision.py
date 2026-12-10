@@ -451,3 +451,52 @@ def nomes_na_tela(img, jogo, texto):
         if p != (0, 0) and p not in out:
             out.append(p)
     return out
+
+
+def barras_na_tela(img, jogo):
+    """Barrinhas de vida em cima das criaturas na tela do jogo: [(dx, dy, vida%)] em sqm a partir do personagem.
+
+    A barra tem borda preta de 1 px, ~31 px de largura e 4 de altura (não escala com a tela); a criatura fica
+    logo embaixo dela. O próprio personagem dá (0, 0)."""
+    a = _recorte(img, jogo)
+    if a is None:
+        return []
+    tw, th = _tamanho_sqm(jogo)
+    esc = a.max(axis=-1) < 45
+    h, w = esc.shape
+    out = []
+    usados = set()
+    for y in range(h - 3):
+        linha = esc[y]
+        if linha.sum() < 27:
+            continue
+        x = 0
+        while x < w:
+            if not linha[x]:
+                x += 1
+                continue
+            x1 = x
+            while x1 < w and linha[x1]:
+                x1 += 1
+            n = x1 - x
+            if 27 <= n <= 35 and (y, x) not in usados:
+                # borda de baixo 3 px abaixo, quase igual
+                baixo = esc[y + 3, x:x1].mean() > 0.85 and esc[y + 1:y + 3, x].all() and esc[y + 1:y + 3, x1 - 1].all()
+                if baixo:
+                    miolo = a[y + 1:y + 3, x + 1:x1 - 1].astype(np.int16)
+                    cor = (miolo.max(axis=-1) - miolo.min(axis=-1) > 60) & (miolo.max(axis=-1) > 90)
+                    vida = int(round(100 * cor.any(axis=0).mean()))
+                    cx = (x + x1) / 2.0
+                    cy = y + 8 + th / 2.0
+                    out.append((int(cx // tw) - 7, int(cy // th) - 5, vida))
+                    for yy in range(y, y + 4):
+                        usados.add((yy, x))
+            x = x1
+    # a mesma barra pode aparecer 2x (borda grossa): junta; sem cor nenhuma = pedra escura, não barra
+    final = []
+    for b in out:
+        if b[2] < 3:
+            continue
+        if not any(abs(b[0] - c[0]) + abs(b[1] - c[1]) == 0 for c in final):
+            final.append(b)
+    return final
