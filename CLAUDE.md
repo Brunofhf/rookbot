@@ -152,6 +152,11 @@ Actions (Releases) e peça o resultado.
   32012, 32285, 8 = waypoint 5 (zoom 4). CaveBot perdido >3 s: `_voltar_conhecido` clica no minimapa rumo ao
   último waypoint alcançado (conta a partir da última posição reconhecida); 4 cliques sem se achar → waypoint
   anterior; quando reconhece de novo, segue do waypoint mais perto.
+- v0.12.8 (10/12, print 44.webp, Severino gravando cave de larvas nova): **aprende o mapa da tela** —
+  `Mapa._aprender`: com cores exatas, nota < LIMITE/10 e ≥80% conhecido, copia os quadrados novos do minimapa
+  para o mapa na memória e (a cada 30 s / ao reler) para `rookbot_dados/mapa_explorado`; assim entrar numa área
+  nova vai ampliando o mapa passo a passo (simulação 40/40). Busca no mapa inteiro no máx. a cada 2 s (perdido
+  dava "Bot lento 0,7 s"); perto da última posição procura também andar ±1 (troca de andar continua rápida).
 
 ## Pendências
 - 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a

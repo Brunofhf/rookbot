@@ -83,6 +83,10 @@ class Mapa:
         self._modo = None        # (zoom, fase y, fase x) quando as cores vêm suavizadas
         self._lento = -1e9
         self._vistos = {}        # arquivo do cliente -> data em que já foi copiado
+        self._t_cheia = -1e9     # última busca no mapa inteiro
+        self._cheia_ok = True
+        self._novos = {}         # (x do arquivo, y do arquivo, z) -> 256x256x3 aprendido da tela
+        self._t_salvo = time.monotonic()
         self._extra = {}         # z -> (ref float, ref², explorado 1 canal, explorado 3 canais)
 
     def _prep(self, z):
@@ -91,6 +95,58 @@ class Mapa:
             k = ref.any(axis=2).astype(np.float32)
             self._extra[z] = (ref, ref * ref, k, np.repeat(k[..., None], 3, axis=2))
         return self._extra[z]
+
+    def _aprender(self, modelo, masc, z, wx, wy):
+        """Copia o minimapa da tela para o mapa (a área nova fica conhecida na hora, sem esperar o
+        jogo salvar). Só com cores exatas e quando a posição bateu muito bem."""
+        ax, ay, ref = self.andares[z]
+        h, w = masc.shape
+        novo = masc & ~(ref[max(0, wy - ay):, max(0, wx - ax):][:h, :w].any(axis=2)
+                        if 0 <= wy - ay and 0 <= wx - ax and wy - ay + h <= ref.shape[0]
+                        and wx - ax + w <= ref.shape[1] else np.zeros_like(masc))
+        if not novo.any():
+            return
+        ys, xs = np.nonzero(novo)
+        mudou_ref = False
+        for y, x in zip(ys, xs):
+            gx, gy = wx + int(x), wy + int(y)
+            ch = (gx // 256 * 256, gy // 256 * 256, z)
+            tile = self._novos.get(ch)
+            if tile is None:
+                tile = self._novos[ch] = np.zeros((256, 256, 3), np.uint8)
+            tile[gy - ch[1], gx - ch[0]] = modelo[y, x]
+            ry, rx = gy - ay, gx - ax
+            if 0 <= ry < ref.shape[0] and 0 <= rx < ref.shape[1]:
+                ref[ry, rx] = modelo[y, x]
+                mudou_ref = True
+        if mudou_ref:
+            self._extra.pop(z, None)
+        if time.monotonic() - self._t_salvo > 30:
+            self.salvar_aprendido()
+
+    def salvar_aprendido(self):
+        """Grava o que aprendeu da tela no mapa compartilhado (rookbot_dados/mapa_explorado)."""
+        from PIL import Image
+        self._t_salvo = time.monotonic()
+        if not self._novos:
+            return
+        destino = pasta_compartilhada()
+        novos, self._novos = self._novos, {}
+        try:
+            with _TRAVA:
+                os.makedirs(destino, exist_ok=True)
+                for (x, y, z), tile in novos.items():
+                    alvo = os.path.join(destino, f"Minimap_Color_{x}_{y}_{z}.png")
+                    junto = tile
+                    if os.path.exists(alvo):
+                        junto = _ler_png(alvo)
+                        tem = tile.any(axis=2)
+                        junto[tem] = tile[tem]
+                    tmp = alvo + ".tmp.png"
+                    Image.fromarray(junto).save(tmp)
+                    os.replace(tmp, alvo)
+        except (OSError, ValueError):
+            pass
 
     @staticmethod
     def _comparar(r, r2, k, k3, t, m3, m1):
@@ -104,7 +160,8 @@ class Mapa:
         nota[n < 0.6 * float(m1.sum())] = 1e12
         nota = np.nan_to_num(nota, nan=1e12, posinf=1e12)
         mn, _, loc, _ = cv2.minMaxLoc(nota)
-        return mn, loc[0], loc[1]
+        conhecido = float(n[loc[1], loc[0]]) / max(1.0, float(m1.sum()))
+        return mn, loc[0], loc[1], conhecido
 
     # ------------------------------------------------------------ carregar ---
     def carregar(self, pasta_cliente=None, forcar=False):
@@ -114,6 +171,7 @@ class Mapa:
         if not forcar and time.monotonic() - self._lido < 60 and self.andares:
             return
         self._lido = time.monotonic()
+        self.salvar_aprendido()  # o que aprendeu da tela entra no mapa (inclusive fora da área antiga)
         pedacos = {}
         for f in glob.glob(os.path.join(PASTA_DADOS, "mapa_*.png")):
             m = _NOME_BASE.search(f)
@@ -190,6 +248,10 @@ class Mapa:
         if mini.size == 0:
             return None, "minimapa fora da tela"
         s, py, px = self._zoom(mini)
+        agora = time.monotonic()
+        self._cheia_ok = agora - self._t_cheia >= 2.0
+        if self._cheia_ok:
+            self._t_cheia = agora
         r = (None, "não reconheci o minimapa")
         cores_exatas = (mini % 51 == 0).all(axis=2).mean() > 0.5
         if s > 1 or cores_exatas:
@@ -243,11 +305,12 @@ class Mapa:
             ax, ay, ref = self.andares[z]
             pr = self._prep(z)
             cortes = []
-            if ultimo and z == ultimo[2]:  # perto de onde estava: rápido
+            if ultimo and abs(z - ultimo[2]) <= 1:  # perto de onde estava (ou subiu/desceu ali): rápido
                 cx, cy = ultimo[0] - ax - tx, ultimo[1] - ay - ty
                 m = 12
                 cortes.append((max(0, cx - m), max(0, cy - m)))
-            cortes.append(None)
+            if self._cheia_ok:
+                cortes.append(None)  # mapa inteiro do andar: pesado, no máx. a cada 2 s
             for corte in cortes:
                 if corte:
                     jx, jy = corte
@@ -257,18 +320,20 @@ class Mapa:
                     partes = pr
                 if partes[0].shape[0] < h or partes[0].shape[1] < w:
                     continue
-                nota, lx, ly = self._comparar(*partes, t, m3, m1)
+                nota, lx, ly, conh = self._comparar(*partes, t, m3, m1)
                 if melhor is None or nota < melhor[0]:
-                    melhor = (nota, z, lx + jx, ly + jy)
+                    melhor = (nota, z, lx + jx, ly + jy, conh)
                 if nota < bom:
                     break
             if melhor and melhor[0] < bom:
                 break
         if melhor is None or melhor[0] > (LIMITE if exato else LIMITE_TOLERANTE):
             return None, "não reconheci o minimapa"
-        nota, z, lx, ly = melhor
+        nota, z, lx, ly, conh = melhor
         ax, ay, _ = self.andares[z]
         pos = (ax + lx + tx, ay + ly + ty, z)
+        if exato and nota < LIMITE / 10 and conh >= 0.8:
+            self._aprender(modelo, masc, z, ax + lx, ay + ly)
         self.zoom = s
         info = {"zoom": s, "fase": (py, px), "cruz": (x0 + cruz[0], y0 + cruz[1]), "regiao": regiao,
                 "nota": nota}
