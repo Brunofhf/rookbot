@@ -113,6 +113,18 @@ Actions (Releases) e peça o resultado.
   vermelho puro na tela, `vision.alvo_na_tela`, conferido nos prints 24-29) fica a menos de Distance sqm;
   se o passo não afastou, tenta outra direção. Nearest e kite não testados no jogo (prints webp com perda).
 
+- v0.12 (10/12/2026), pedido "versão boa para usar por dias + CaveBot melhor": **CaveBot** retoma depois da luta
+  no waypoint mais perto entre os próximos 7 (sem pular mudança de andar), não conta o tempo da luta para pular
+  waypoint, espera 1 s depois de cada morte (loot automático do próprio jogo; usuário NÃO quer tecla de loot),
+  desvia quando clica e não sai do lugar por 3 s (passo de lado pela tela do jogo), e depois de 3 waypoints
+  pulados seguidos volta ao mais perto. Botão "Add here" (waypoint na posição atual). **Alarmes extras**
+  (`Motor.avisar`: bipe + Telegram, sem repetir): jogador/desconhecido na Battle List (desligado por padrão),
+  vida abaixo de X%, CaveBot parado 2 min, jogo fechou. **Atualização automática** (`atualizar.py`): lê
+  `versao.txt` do release `rookbot` (o build publica junto do .exe), baixa o .exe novo, renomeia o atual para
+  `.old.exe` (Windows deixa renomear .exe rodando), reabre com `PYINSTALLER_RESET_ENVIRONMENT=1`; instala sozinho
+  quando todos os bots estão OFF (ou Settings → Update now); confere a cada 30 min. **Precisa do repositório
+  público** (o dono escolheu deixar o rookbot público em 10/12); sem isso o download dá 404.
+
 ## Pendências
 - 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a
   fonte usava o vão padrão do r → agora cada letra tem "depois" (lado direito) e "esq" (lado esquerdo; f e t

@@ -31,7 +31,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete rookbot --yes --cleanup-tag || true
-          gh release create rookbot dist/Rookbot.exe --target "$GITHUB_SHA" \
+          python -c "from rookbot import VERSAO; open('dist/versao.txt','w').write(VERSAO)"
+          gh release create rookbot dist/Rookbot.exe dist/versao.txt --target "$GITHUB_SHA" \
             --title "Rookbot (versão mais nova)" \
             --notes "Baixe o Rookbot.exe e abra com o jogo aberto. Configurações ficam na pasta rookbot_dados, ao lado do .exe."
       - name: Gerar TesteRookbot.exe

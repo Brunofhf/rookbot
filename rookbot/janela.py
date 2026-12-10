@@ -3,7 +3,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 
-from . import VERSAO, config, itens, vision, win
+from . import VERSAO, atualizar, config, itens, vision, win
 
 from . import estilo
 from .estilo import Botao
@@ -167,6 +167,9 @@ class Janela:
         self._mostrar("healing")
         self.root.after(4000, self._listar_sempre)
         self.root.after(200, self._atualizar)
+        atualizar.limpar_antigo()
+        self.atu = atualizar.Atualizador()
+        self.root.after(3000, self._ver_atualizacao)
         self.root.protocol("WM_DELETE_WINDOW", self._fechar)
 
     # ------------------------------------------------------ tamanho livre ---
@@ -639,6 +642,24 @@ class Janela:
             encher()
             tv.selection_set(str(k))
 
+        def aqui():
+            pos = self.m.cave.pos
+            if pos is None:
+                messagebox.showinfo("Rookbot", "Ainda não sei onde você está (minimapa).", parent=self.root)
+                return
+            k = sel()
+            wp = {"tipo": "walk", "x": pos[0], "y": pos[1], "z": pos[2]}
+            with self.m.trava:
+                if k is None:
+                    cv["rota"].append(wp)
+                    k = len(cv["rota"]) - 1
+                else:
+                    k += 1
+                    cv["rota"].insert(k, wp)
+            self._salvar_depois()
+            encher()
+            tv.selection_set(str(k))
+
         def comecar():
             k = sel()
             if k is not None:
@@ -652,6 +673,7 @@ class Janela:
         botao(bar, "Delete", apagar, 6).pack(side="left", padx=1)
         botao(bar, "Type", tipo, 4).pack(side="left", padx=1)
         botao(bar, "Start here", comecar, 9).pack(side="left", padx=1)
+        botao(bar, "Add here", aqui, 8).pack(side="left", padx=1)
         tv.bind("<Double-1>", lambda e: comecar())
         encher()
 
@@ -665,9 +687,34 @@ class Janela:
             row=1, column=0, columnspan=2, sticky="w", pady=4)
         self._check(g, cfg["targeting"], "clicar_atras", "Clicar com o jogo atrás de outra janela").grid(
             row=2, column=0, columnspan=2, sticky="w", pady=4)
+        al = tk.Frame(f, bg=PEDRA)
+        al.pack(fill="x", anchor="w")
+        g = cfg["geral"]
+        self._check(al, g, "al_jogador", "Alarme: jogador/desconhecido na Battle List").grid(
+            row=0, column=0, columnspan=3, sticky="w", pady=2)
+        self._check(al, g, "al_parado", "Alarme: CaveBot parado 2 min").grid(row=1, column=0, columnspan=3,
+                                                                           sticky="w", pady=2)
+        self._check(al, g, "al_jogo", "Alarme: o jogo fechou/caiu").grid(row=2, column=0, columnspan=3,
+                                                                         sticky="w", pady=2)
+        self._check(al, g, "auto_update", "Atualizar o bot sozinho").grid(row=4, column=0, columnspan=3,
+                                                                          sticky="w", pady=2)
+        rotulo(al, "Alarme: vida abaixo de").grid(row=3, column=0, sticky="w", pady=2)
+        self._numero(al, g, "al_vida", 3, 99).grid(row=3, column=1, sticky="w", padx=4)
+        rotulo(al, "% (0 = desligado)", APAGADO, F_PEQ).grid(row=3, column=2, sticky="w")
         bts = tk.Frame(f, bg=PEDRA)
         bts.pack(fill="x", pady=8, anchor="w")
         botao(bts, "Test sound", lambda: win.bip(1800, 300), 22).pack(anchor="w", pady=2)
+
+        def agora():
+            if self.atu.pronto:
+                self._instalar_se_pode(forcar=True)
+            elif not atualizar.eh_exe():
+                messagebox.showinfo("Rookbot", "Atualização só funciona no Rookbot.exe.", parent=self.root)
+            else:
+                self.atu.conferir()
+                messagebox.showinfo("Rookbot", "Procurando versão nova… se tiver, aparece no topo e instala "
+                                               "sozinho quando o bot estiver OFF.", parent=self.root)
+        botao(bts, "Update now", agora, 22).pack(anchor="w", pady=2)
         botao(bts, "Adjust positions", self._posicoes, 22).pack(anchor="w", pady=2)
         botao(bts, "Save print for Claude", self._print, 22).pack(anchor="w", pady=2)
         self._telegram(f)
@@ -882,6 +929,26 @@ class Janela:
             self.pers.set(nomes[0])
             self._escolher()
 
+    def _ver_atualizacao(self):
+        """A cada 30 min confere a versão nova; instala sozinho quando nenhum bot está ligado."""
+        if self.m.cfg["geral"].get("auto_update", True):
+            self.atu.conferir()
+        self.root.after(30 * 60 * 1000, self._ver_atualizacao)
+
+    def _instalar_se_pode(self, forcar=False):
+        if not self.atu.pronto:
+            return
+        ligados = [m for m in set(self.motores.values()) | {self.m} if m.ligado]
+        if ligados and not forcar:
+            return
+        for m in set(self.motores.values()) | {self.m}:
+            m.salvar()
+        self._guardar_geometria()
+        if self.atu.instalar():
+            for m in set(self.motores.values()) | {self.m}:
+                m.parar = True
+            self.root.destroy()
+
     def _listar_sempre(self):
         try:
             self._listar()
@@ -963,6 +1030,16 @@ class Janela:
         linhas = [problema] if problema else []
         linhas.append("✔ " + "  ✔ ".join(ativos) if ativos else "nada ligado")
         linhas += list(self.m.avisos.values())
+        if self.m.alerta:
+            linhas.append("Alarme: " + self.m.alerta)
+        if self.atu.pronto:
+            if any(m.ligado for m in set(self.motores.values()) | {self.m}):
+                linhas.append(f"Versão {self.atu.nova} pronta: instala quando o bot ficar OFF "
+                              f"(ou Settings → Update now).")
+            else:
+                self.root.after(1500, self._instalar_se_pode)
+        elif self.atu.estado:
+            linhas.append(self.atu.estado)
         if (st.get("laco") or 0) > 0.6:
             linhas.append(f"Bot lento: {st['laco']:.1f} s por volta (feche janelas pesadas / use um personagem só)")
         outros = [n for n, m in self.motores.items() if m is not self.m and m.ligado]

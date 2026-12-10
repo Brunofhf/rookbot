@@ -33,7 +33,9 @@ def acao(tipo="item", item="", tecla="F1", texto=""):
 PADRAO = {
     "versao": VERSAO_CFG,
     "regioes": REGIOES,
-    "geral": {"alarme": True, "telegram": False, "tg_token": "", "tg_chat": ""},
+    "geral": {"alarme": True, "telegram": False, "tg_token": "", "tg_chat": "",
+              "al_jogador": False, "al_vida": 0, "al_parado": True, "al_jogo": True,
+              "auto_update": True},
     "atalhos": {"bot": "Pause", "healing": "Nenhum", "food": "Nenhum", "spells": "Nenhum",
                 "runes": "Nenhum", "targeting": "Nenhum", "cavebot": "Nenhum"},
     "ligado": {"healing": False, "food": False, "spells": False, "runes": False, "targeting": False,

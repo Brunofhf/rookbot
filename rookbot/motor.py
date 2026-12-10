@@ -48,6 +48,11 @@ class Motor:
         self.info_regras = {}         # id da regra -> "pronta" / "em 42 s" / "mana 40 < 60" (coluna Now)
         self._conferir = {}           # chave -> (hora do uso, item): confere se a barra escureceu
         self._lento = 0.0             # tempo da última volta do laço
+        self._avisado = {}            # alarme extra -> hora do último aviso (não repete a cada volta)
+        self.alerta = ""              # último alarme extra (aparece na janela)
+        self._atacava = False         # estava atacando na volta anterior (para o loot)
+        self._fim_luta = -1e9         # quando o último alvo morreu (o CaveBot espera o loot)
+        self._tinha_jogo = False
 
     # --------------------------------------------------------- controle ---
     def escolher(self, hwnd, personagem):
@@ -128,6 +133,26 @@ class Motor:
             notificar.enviar_depois(g["tg_token"], g["tg_chat"],
                                     f"⚠️ {self.personagem}: !check do Sistema Anti-Bot! Você tem 2 minutos.",
                                     None if jogo is None else jogo.copy(), fim)
+
+    def avisar(self, chave, texto, img=None, repetir=300):
+        """Alarme extra (jogador na tela, vida baixa, CaveBot travado, jogo fechado): bipe + Telegram.
+        Não repete o mesmo antes de `repetir` segundos."""
+        agora = time.monotonic()
+        if agora - self._avisado.get(chave, -1e9) < repetir:
+            return
+        self._avisado[chave] = agora
+        self.alerta = f"{time.strftime('%H:%M')} {texto}"
+
+        def som():
+            for _ in range(3):
+                win.bip(1700, 180)
+                win.bip(1100, 180)
+        threading.Thread(target=som, daemon=True).start()
+        g = self.cfg["geral"]
+        if g.get("telegram") and g.get("tg_token") and g.get("tg_chat"):
+            jogo = vision._recorte(img, self.cfg["regioes"]["jogo"]) if img is not None else None
+            notificar.enviar_depois(g["tg_token"], g["tg_chat"], f"⚠️ {self.personagem}: {texto}",
+                                    None if jogo is None else jogo.copy())
 
     def modulo_ligado(self, mod):
         return bool(self.cfg["ligado"].get(mod))
@@ -322,6 +347,9 @@ class Motor:
     def _passo(self):
         hwnd = self.hwnd
         if not hwnd or not win.existe(hwnd):
+            if self._tinha_jogo and self.ligado and self.cfg["geral"].get("al_jogo", True):
+                self.avisar("jogo", "o jogo fechou (ou caiu).", repetir=3600)
+            self._tinha_jogo = False
             self.status = {"msg": "Jogo não encontrado. Escolha o personagem."}
             time.sleep(0.4)
             return
@@ -334,6 +362,7 @@ class Motor:
             time.sleep(0.4)
             return
         self.ultima_img = img
+        self._tinha_jogo = True
         cfg = self.cfg
         reg = cfg["regioes"]
         vida = vision.porcentagem_barra(img, reg["vida"])
@@ -383,6 +412,10 @@ class Motor:
             self.avisos.pop("cavebot", None)
         if not self.ligado:
             return
+
+        g = cfg["geral"]
+        if vida is not None and g.get("al_vida") and vida < int(g["al_vida"]):
+            self.avisar("vida", f"vida baixa ({vida}%)!", img, repetir=60)
 
         # Healing (continua mesmo com o alarme tocando, para não morrer)
         if lig["healing"]:
@@ -437,11 +470,17 @@ class Motor:
         if lig["targeting"] or lig["runes"]:
             self._ataque(img, battle, lig)
 
-        # CaveBot: segue a rota (para enquanto tem monstro para matar)
+        agora = time.monotonic()
+        # CaveBot: segue a rota (para enquanto tem monstro para matar e espera o loot)
         if lig.get("cavebot") and not cv.get("gravando"):
             self.cave.confirmar_andar(pos_antes, pos)
-            ocupado = self._ocupado and cv.get("parar_atacar", True)
+            ocupado = (self._ocupado or agora - self._fim_luta < 1.0)  # 1 s para o loot automático do jogo and cv.get("parar_atacar", True)
             self.cave.seguir(img, pos, ocupado)
+            parado = self.cave.parado_ha()
+            if g.get("al_parado", True) and not ocupado and parado > 120:
+                self.avisar("parado", f"CaveBot parado há {int(parado // 60)} min "
+                                      f"(em {pos[0]}, {pos[1]}, {pos[2]})." if pos else
+                            "CaveBot sem saber onde está há 2 min.", img, repetir=600)
             if self.cave.aviso:
                 self.avisos["cavebot"] = self.cave.aviso
             else:
@@ -621,6 +660,12 @@ class Motor:
         cri = t["criaturas"]
         ids = [self._conhecer(img, e) for e in battle]
         atacando = any(vision.esta_atacando(img, e) for e in battle)
+        if self._atacava and not atacando:  # o alvo morreu (ou saiu): pausa curta para o loot do jogo
+            self._fim_luta = time.monotonic()
+        self._atacava = atacando
+        jog = sum(1 for e, n in zip(battle, ids) if n is None and vision.assinatura_nome(img, e["nome"]) is not None)
+        if jog and self.cfg["geral"].get("al_jogador"):
+            self.avisar("jogador", f"{jog} jogador(es)/desconhecido(s) na Battle List.", img, repetir=180)
         assinatura = tuple(ids)
         self.status["monstros"] = sum(1 for i in ids if i)
 

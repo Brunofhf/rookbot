@@ -79,6 +79,9 @@ class CaveBot:
         self._tentativa = 0
         self._t_acao = 0.0
         self._pasta_lida = None
+        self._lutava = False      # estava parado para matar na volta anterior
+        self._pulos = 0           # waypoints pulados seguidos
+        self._desvio = 0          # tentativas de desviar de algo no caminho
 
     @property
     def cfg(self):
@@ -93,7 +96,12 @@ class CaveBot:
         if win.mouse_baixo(direito=True):
             self._ultimo_direito = agora
 
+    def parado_ha(self):
+        """Segundos sem mudar de posição."""
+        return time.monotonic() - self._mov[1] if self._mov[0] is not None else 0.0
+
     def reiniciar(self):
+        self._pulos = 0
         self.indice = 0
         self._antes = None
         self._wp_desde = None
@@ -216,9 +224,42 @@ class CaveBot:
         dx, dy = alvo[0] - pos[0], alvo[1] - pos[1]
         if self.info is None:
             return
+        if onde == pos and agora - self._mov[1] > 3.0:
+            # cliquei e não saí do lugar (monstro/jogador/caixa no caminho): um passo de lado pela tela do jogo
+            self._desvio += 1
+            sx, sy = _sinal(dx), _sinal(dy)
+            lado = 1 if self._desvio % 2 else -1
+            px, py = (sx, lado) if abs(dx) >= abs(dy) else (lado, sy)
+            if self._desvio % 3 == 0:
+                px, py = -sx or lado, -sy or lado  # às vezes volta um passo
+            self._clicar(*self._tela(px, py))
+            self._clique = (agora, pos)
+            return
+        self._desvio = 0
         x, y, _ = self._minimapa(dx, dy)
         self._clicar(x, y)
         self._clique = (agora, pos)
+
+    def _retomar(self, pos):
+        """Depois de uma luta: segue para o waypoint mais perto entre os próximos (não volta atrás à toa)."""
+        rota = self.cfg["rota"]
+        atual = rota[self.indice] if self.indice < len(rota) else None
+        if not atual or atual["z"] != pos[2] or atual["tipo"] != "walk":
+            return
+        melhor = (_dist(pos, (atual["x"], atual["y"])), self.indice)
+        for k in range(1, 8):
+            j = (self.indice + k) % len(rota)
+            wp = rota[j]
+            if wp["z"] != pos[2]:
+                break  # não pula mudança de andar
+            d = _dist(pos, (wp["x"], wp["y"]))
+            if d < melhor[0]:
+                melhor = (d, j)
+            if wp["tipo"] != "walk":
+                break
+        if melhor[1] != self.indice:
+            self.indice = melhor[1]
+            self._wp_desde = None
 
     def _proximo(self):
         self.indice += 1
@@ -246,8 +287,15 @@ class CaveBot:
         if not rota:
             self.aviso = "CaveBot: nenhuma rota. Grave ou carregue uma."
             return
-        if pos is None or ocupado:
+        if ocupado:
+            self._lutava = True
+            self._wp_desde = None  # o tempo da luta não conta para pular o waypoint
             return
+        if pos is None:
+            return
+        if self._lutava:
+            self._lutava = False
+            self._retomar(pos)
         if self.indice >= len(rota):
             self.indice = 0
         wp = rota[self.indice]
@@ -272,10 +320,22 @@ class CaveBot:
         d = _dist(pos, alvo)
         if wp["tipo"] == "walk":
             if d <= 1:
+                self._pulos = 0
+                self.aviso = ""
                 self._proximo()
                 return
             if agora - self._wp_desde[1] > TEMPO_WP:
-                self.aviso = f"CaveBot: não cheguei em {alvo[0]}, {alvo[1]}. Pulei."
+                self._pulos += 1
+                if self._pulos >= 3:  # pulou 3 seguidos: algo errado, volta para o waypoint mais perto
+                    j = self._mais_perto(pos)
+                    self._pulos = 0
+                    self.aviso = f"CaveBot: travei em {pos[0]}, {pos[1]}. Voltei ao waypoint mais perto."
+                    if j is not None:
+                        self.indice = j
+                        self._wp_desde = None
+                        return
+                else:
+                    self.aviso = f"CaveBot: não cheguei em {alvo[0]}, {alvo[1]}. Pulei."
                 self._proximo()
                 return
             self._ir(pos, alvo)
