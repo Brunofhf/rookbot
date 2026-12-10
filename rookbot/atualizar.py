@@ -93,6 +93,14 @@ class Atualizador:
             return False
         atual = sys.executable
         velho = os.path.splitext(atual)[0] + ".old.exe"
+        if not os.path.exists(atual):  # o .exe foi movido de pasta com o bot aberto
+            try:
+                os.remove(self.pronto)
+            except OSError:
+                pass
+            self.pronto = None
+            self.estado = "O Rookbot.exe mudou de pasta com o bot aberto: feche e abra de novo para atualizar."
+            return False
         try:
             if os.path.exists(velho):
                 os.remove(velho)
