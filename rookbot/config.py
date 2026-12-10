@@ -6,9 +6,9 @@ import os
 import re
 import sys
 
-PASTA = os.path.join(
-    os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else sys.argv[0])),
-    "rookbot_dados")
+_ONDE = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False) else sys.argv[0]))
+# o .exe ao lado da pasta rookbot_dados; se alguém pôs o .exe DENTRO dela, usa ela mesma (não cria outra zerada)
+PASTA = _ONDE if os.path.basename(_ONDE).lower() == "rookbot_dados" else os.path.join(_ONDE, "rookbot_dados")
 
 VERSAO_CFG = 3
 
