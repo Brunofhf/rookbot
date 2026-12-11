@@ -413,8 +413,17 @@ class CaveBot:
         d = (_sinal(para[0] - wp["x"]), _sinal(para[1] - wp["y"]))
         lista = []
         tipos = [wp["tipo"]] + [t for t in ORDEM_ANDAR if t != wp["tipo"]]
+        # escada de mão (ladder): no Tibia você sobe e aparece 1 quadrado ao sul dela → ela fica em "para" - (0, 1)
+        lad = (para[0] - wp["x"], para[1] - 1 - wp["y"])
+        vizinhos = [(x, y) for y in (-1, 0, 1) for x in (-1, 0, 1)]
         for t in tipos:
-            alvos = [d] if t == "step" else [d, (0, 0)]
+            if t == "step":
+                alvos = [d]
+            elif t == "use" and wp["tipo"] == "use":  # clica com o direito em volta (a escada pode estar em qualquer lado)
+                alvos = [lad, d, (d[0], 0), (0, d[1]), (0, 0)] + vizinhos
+                alvos = [a for a in alvos if abs(a[0]) <= 1 and abs(a[1]) <= 1]
+            else:
+                alvos = [d, (0, 0)]
             if wp.get("alvo") and t == wp["tipo"]:
                 alvos = [tuple(wp["alvo"])] + [a for a in alvos if a != tuple(wp["alvo"])]
             for a in alvos:
@@ -422,7 +431,16 @@ class CaveBot:
                     continue
                 if (t, a) not in lista:
                     lista.append((t, a))
+        if wp["tipo"] == "use" and ("step", d) in lista:  # gravado errado? tenta pisar logo no começo
+            lista.remove(("step", d))
+            lista.insert(min(2, len(lista)), ("step", d))
         return lista
+
+    def _tem_corda(self, img):
+        tecla = self.cfg.get("corda", "Nenhum")
+        if tecla and tecla != "Nenhum" and tecla in win.TECLAS:
+            return True
+        return bool(self.m.achador.achar(img, "rope", self.m.cfg["regioes"].get("barra")))
 
     def _mudar_andar(self, img, pos, wp):
         lista = self._tentativas(wp)
@@ -434,6 +452,9 @@ class CaveBot:
             return
         tipo, (dx, dy) = lista[self._tentativa % len(lista)]
         self._tentativa += 1
+        if tipo == "rope" and wp["tipo"] != "rope" and not self._tem_corda(img):
+            self._t_acao = 0.0  # sem corda: nem tenta, vai para o próximo jeito
+            return
         wp["_tentado"] = [tipo, [dx, dy]]
         x, y = self._tela(wp["x"] + dx - pos[0], wp["y"] + dy - pos[1])
         if tipo == "step":

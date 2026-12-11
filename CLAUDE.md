@@ -157,6 +157,11 @@ Actions (Releases) e peça o resultado.
   para o mapa na memória e (a cada 30 s / ao reler) para `rookbot_dados/mapa_explorado`; assim entrar numa área
   nova vai ampliando o mapa passo a passo (simulação 40/40). Busca no mapa inteiro no máx. a cada 2 s (perdido
   dava "Bot lento 0,7 s"); perto da última posição procura também andar ±1 (troca de andar continua rápida).
+- v0.12.9 (11/12, prints 45/46, rota "larva" do Severino): waypoint Ladder ↑ (32077,32111,6 → 32078,32112,5)
+  clicava com o direito só em "para - wp" (1,1) e (0,0) ("Sorry, not possible"), depois tentava corda sem ter
+  corda e ficava avisando "ponha a corda". Agora ladder tenta primeiro `para - (0,1)` (no Tibia você aparece
+  1 sqm ao sul da escada → aqui (1,0)), depois os 8 vizinhos (pisar em d logo na 3ª tentativa, caso tenha
+  sido gravado errado); corda só é tentada se tiver tecla/rope na barra (ou se o waypoint for de corda).
 
 ## Pendências
 - 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a
