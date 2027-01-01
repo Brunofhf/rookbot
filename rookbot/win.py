@@ -49,6 +49,10 @@ user32.MapVirtualKeyW.argtypes = [wt.UINT, wt.UINT]
 user32.MapVirtualKeyW.restype = wt.UINT
 user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
 user32.GetAsyncKeyState.restype = ctypes.c_short
+user32.GetCursorPos.argtypes = [ctypes.POINTER(wt.POINT)]
+user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+user32.mouse_event.argtypes = [wt.DWORD, wt.DWORD, wt.DWORD, wt.DWORD, ctypes.c_size_t]
+user32.mouse_event.restype = None
 user32.GetDC.argtypes = [wt.HWND]
 user32.GetDC.restype = wt.HDC
 user32.ReleaseDC.argtypes = [wt.HWND, wt.HDC]
@@ -314,3 +318,46 @@ def bip(freq=1200, ms=200):
         winsound.Beep(freq, ms)
     except Exception:
         pass
+
+
+def arrastar(hwnd, x0, y0, x1, y1, real=False):
+    """Arrasta com o botão esquerdo de (x0, y0) até (x1, y1) dentro da janela (corpo no chão, flechas).
+    real=True usa o mouse de verdade e devolve ele para onde estava: só com o jogo na frente."""
+    if real:
+        if not na_frente(hwnd):
+            return False
+        antes = wt.POINT()
+        user32.GetCursorPos(ctypes.byref(antes))
+
+        def ir(x, y):
+            p = wt.POINT(int(x), int(y))
+            user32.ClientToScreen(hwnd, ctypes.byref(p))
+            user32.SetCursorPos(p.x, p.y)
+            time.sleep(0.03)
+        ir(x0, y0)
+        user32.mouse_event(0x0002, 0, 0, 0, 0)
+        try:
+            for k in (0.3, 0.7, 1.0):
+                ir(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k)
+        finally:
+            user32.mouse_event(0x0004, 0, 0, 0, 0)
+            user32.SetCursorPos(antes.x, antes.y)
+        return True
+
+    def lp(x, y):
+        return ((int(y) & 0xFFFF) << 16) | (int(x) & 0xFFFF)
+    ok = user32.PostMessageW(hwnd, WM_MOUSEMOVE, 0, lp(x0, y0))
+    time.sleep(0.02)
+    ok &= user32.PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, lp(x0, y0))
+    for k in (0.15, 0.5, 0.85, 1.0):  # vários passos: o jogo só entende como "arrastar" se o mouse andar
+        time.sleep(0.03)
+        ok &= user32.PostMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, lp(x0 + (x1 - x0) * k, y0 + (y1 - y0) * k))
+    time.sleep(0.05)
+    ok &= user32.PostMessageW(hwnd, WM_LBUTTONUP, 0, lp(x1, y1))
+    return bool(ok)
+
+
+def apertar_enter(hwnd):
+    user32.PostMessageW(hwnd, WM_KEYDOWN, VK_RETURN, _lp_tecla(VK_RETURN, False))
+    time.sleep(0.03)
+    user32.PostMessageW(hwnd, WM_KEYUP, VK_RETURN, _lp_tecla(VK_RETURN, True))

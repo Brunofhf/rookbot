@@ -163,6 +163,29 @@ Actions (Releases) e peça o resultado.
   1 sqm ao sul da escada → aqui (1,0)), depois os 8 vizinhos (pisar em d logo na 3ª tentativa, caso tenha
   sido gravado errado); corda só é tentada se tiver tecla/rope na barra (ou se o waypoint for de corda).
 
+- v0.13.0 (1/1/2027, ramo `claude/magical-ritchie-rd5fsw`; usuário pediu para **não pôr no principal ainda**):
+  **CaveBot refeito**: tipos walk/step/use/rope/**tera** (rotas antigas continuam valendo). Corda, tera e escada para
+  cima: você aparece 1 sqm ao sul do lugar (`para - (0,1)`); buraco: aparece embaixo. O amarelo do minimapa
+  (255,255,0) marca esses lugares e é usado para achar o quadrado certo. Gravando, os botões Escada/Corda/Tera valem
+  para a próxima mudança de andar ou a que acabou de acontecer (`marcar`); tera também é percebido pela mana.
+  `conferir(rota)` acha trocas de andar que faltam e `consertar` põe (com `palpite`, "?" na lista). Corpo em cima:
+  `_limpar` arrasta para o lado. Perdido: `_reencontrar` só usa ponto aonde dá para chegar andando (`mapa.distancias`).
+  Monstro que não perde vida em `desistir_s` é largado. **Mapa**: `_zoom` ignora preto, compara andares vizinhos e
+  tem margem na borda (antes ficava cego em andar pequeno).
+  **Distância** (`distancia.py`): recua olhando um passo à frente, entre mínima e máxima; flechas no quiver por tecla
+  (Equip na barra) ou arrastando da mochila (regiões `mochila`/`quiver`). Não lê a quantidade de flechas ainda.
+  **Histórico** (`registro.py`): `rookbot_dados/` guarda o que o bot fez; "Juntar para o Claude" faz o
+  `para_claude_*.zip` sem o token do Telegram. Peça esse zip quando ele relatar problema.
+  **Janela** em português: luz no menu liga/desliga, abas, CaveBot com Gravar/Seguir/Parar, mapa da rota, Desfazer.
+  Valores guardados na config continuam em inglês ("Nearest", "Keep distance"...): a tela só traduz.
+  **Não testado no jogo**: arrastar corpo/flecha com o jogo atrás, setas com o jogo atrás, exani tera, tecla Equip.
+
+## Testes e publicação
+- `testes/`: `falso.py` (rookbot.win de mentira), `mundo.py` (mini Tibia), `test_*.py`, `fumaca_janela.py`.
+  Rode as partes em paralelo (`python -m unittest test_cavebot` etc.; `test_completo` leva ~1 min).
+- `build.yml`: todo push roda os testes e gera o .exe como artifact; **só o ramo principal publica no release**, e o
+  release atualiza sozinho o bot de quem usa. Suba o número da versão antes de publicar.
+
 ## Pendências
 - 9/12 (print 26.webp, Severino em dwarfs): "Dwarf" não reconhecido. Causas: (1) "rf" encosta (gap 0) e a
   fonte usava o vão padrão do r → agora cada letra tem "depois" (lado direito) e "esq" (lado esquerdo; f e t
@@ -221,4 +244,4 @@ Actions (Releases) e peça o resultado.
   pela barrinha de vida/nome e medir a distância até o centro).
 - Testado pelo usuário na v0.8 (9/12): Healing, Targeting, Runes, Food (item na barra) e Spells (rune maker adori min vis) funcionando;
   dois personagens com dois bots ok. Ele deixou o alarme do check desligado até a correção.
-- Aviso: publicar (push) dispara o build e troca o .exe do release.
+- Aviso: push no ramo principal dispara o build e troca o .exe do release.

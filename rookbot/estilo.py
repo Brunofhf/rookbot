@@ -87,7 +87,7 @@ def relevo(img, afundado=False):
     return img
 
 
-SIMBOLOS = set("↻▲▼✔✘")   # a Verdana não tem: vêm da fonte de símbolos do Windows
+SIMBOLOS = set("↻▲▼✔✘●▶■↶◀")   # a Verdana não tem: vêm da fonte de símbolos do Windows
 _cache_simb = {}
 
 
@@ -149,7 +149,7 @@ class Botao(tk.Label):
     """Botão de pedra. Aceita .config(text=..., fg=..., command=...) como um tk.Button."""
 
     def __init__(self, pai, texto="", comando=None, largura=None, altura=22, icone=None, cor=TEXTO,
-                 alinhar="center", preencher=False, tam=11, clicavel=True, minimo=0, brilho=0):
+                 alinhar="center", preencher=False, tam=11, clicavel=True, minimo=0, brilho=0, comando_luz=None):
         try:
             fundo = pai.cget("bg")
         except tk.TclError:
@@ -159,6 +159,7 @@ class Botao(tk.Label):
         self._larg, self._alt, self._alinhar, self._tam = largura, px(altura), alinhar, tam
         self._minimo, self._brilho, self._preencher = px(minimo), brilho, preencher
         self._estado, self._sel, self._w_atual = "normal", False, None
+        self._luz, self._cmd_luz = None, comando_luz   # luzinha à direita: clicar nela chama comando_luz
         if clicavel:
             self.bind("<Enter>", lambda e: self._ir("hover"))
             self.bind("<Leave>", lambda e: self._ir("normal"))
@@ -177,6 +178,9 @@ class Botao(tk.Label):
                 mudou = True
         for chave in ("bg", "activebackground", "activeforeground", "relief", "width"):
             kw.pop(chave, None)  # o visual é desenhado aqui
+        if "luz" in kw:
+            mudou = mudou or kw["luz"] != self._luz
+            self._luz = kw.pop("luz")
         if "icone" in kw:
             self._icone = kw.pop("icone")
             mudou = True
@@ -204,7 +208,9 @@ class Botao(tk.Label):
         dentro = 0 <= ev.x < self.winfo_width() and 0 <= ev.y < self.winfo_height()
         self._estado = "hover" if dentro else "normal"
         self._desenhar()
-        if dentro and self._cmd:
+        if dentro and self._cmd_luz and self._luz and self._t and ev.x > self.winfo_width() - px(28):
+            self._cmd_luz()
+        elif dentro and self._cmd:
             self._cmd()
 
     def _mudou_tamanho(self, ev):
@@ -245,11 +251,62 @@ class Botao(tk.Label):
             y = (h - (t1 - t0)) // 2 - t0 + desl
             cor = TEXTO_CLARO if (self._sel or self._estado == "hover") and self._cor == TEXTO else self._cor
             escrever(img, x, y, self._t, _rgb(cor), self._tam)
+        if self._luz:
+            lado = px(9 if self._t else 6)
+            luz = lampada(lado, self._luz)
+            img.paste(luz, (w - lado - px(10 if self._t else 4) + desl,
+                            ((h - lado) // 2 if self._t else h - lado - px(4)) + desl), luz)
         self._foto = ImageTk.PhotoImage(img)
         if self._preencher:
             super().configure(image=self._foto, width=1, height=h)
         else:
             super().configure(image=self._foto, width=w, height=h)
+
+
+def lampada(lado, cor):
+    """Bolinha acesa (com brilho) ou apagada, desenhada grande e reduzida para ficar lisa."""
+    k = 8
+    im = Image.new("RGBA", (lado * k, lado * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    c = _rgb(cor)
+    d.ellipse([0, 0, lado * k - 1, lado * k - 1], fill=(14, 14, 14, 255))
+    d.ellipse([k, k, lado * k - 1 - k, lado * k - 1 - k], fill=c + (255,))
+    claro = tuple(min(255, v + 90) for v in c)
+    d.ellipse([lado * k * .26, lado * k * .2, lado * k * .55, lado * k * .48], fill=claro + (255,))
+    return im.resize((lado, lado), Image.LANCZOS)
+
+
+def icone_ponto(tipo, sobe, lado):
+    """Ícone de cada tipo de ponto da rota (desenhado: o jogo não dá esses)."""
+    k = 4
+    n = 16 * k
+    im = Image.new("RGBA", (n, n), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+
+    def q(*v):
+        return [x * k for x in v]
+    if tipo == "walk":
+        d.ellipse(q(5.5, 5.5, 10.5, 10.5), fill=(150, 150, 150, 255))
+    elif tipo == "step" and not sobe:      # buraco
+        d.ellipse(q(1, 4, 15, 13), fill=(120, 92, 58, 255))
+        d.ellipse(q(3, 5.5, 13, 11.5), fill=(8, 8, 8, 255))
+    elif tipo == "step":                   # degraus
+        for i in range(4):
+            d.rectangle(q(1 + i * 3.5, 12 - i * 3.2, 15, 15 - i * 3.2), fill=(130 + i * 28,) * 3 + (255,),
+                        outline=(20, 20, 20, 255), width=k // 2)
+    elif tipo == "use":                    # escada de mão
+        for x in (4, 10.5):
+            d.rectangle(q(x, 1, x + 1.8, 15), fill=(190, 130, 60, 255))
+        for y in (3, 6.5, 10, 13):
+            d.rectangle(q(4, y, 12, y + 1.3), fill=(224, 168, 92, 255))
+    elif tipo == "tera":                   # brilho azul subindo
+        d.polygon(q(8, 0.5, 14, 7.5, 10, 7.5, 10, 15, 6, 15, 6, 7.5, 2, 7.5), fill=(86, 170, 255, 255))
+        d.polygon(q(8, 3, 11, 6.5, 8.8, 6.5, 8.8, 13, 7.2, 13, 7.2, 6.5, 5, 6.5), fill=(205, 232, 255, 255))
+    elif tipo == "rope":                   # laço de corda
+        for e, c in ((0, (70, 46, 20, 255)), (0.7, (205, 158, 88, 255))):
+            d.ellipse(q(2 + e, 2 + e, 14 - e, 12 - e), outline=c, width=int((3.2 - e * 2) * k))
+            d.line(q(10, 10.5, 14, 15), fill=c, width=int((3 - e * 2) * k))
+    return im.resize((lado, lado), Image.LANCZOS)
 
 
 def barra_titulo(pai, texto, icone=None):

@@ -22,6 +22,8 @@ REGIOES = {
     "barra": [0, 600, 1919, 1008],
     "minimapa": [1753, 5, 1859, 113],
     "jogo": [450, 42, 1470, 790],
+    "mochila": None,   # onde ficam as flechas na mochila aberta (só para "Arrastar")
+    "quiver": None,    # o quiver aberto (só para "Arrastar")
 }
 
 
@@ -37,9 +39,9 @@ PADRAO = {
               "al_jogador": False, "al_vida": 0, "al_parado": True, "al_jogo": True,
               "auto_update": True},
     "atalhos": {"bot": "Pause", "healing": "Nenhum", "food": "Nenhum", "spells": "Nenhum",
-                "runes": "Nenhum", "targeting": "Nenhum", "cavebot": "Nenhum"},
+                "runes": "Nenhum", "targeting": "Nenhum", "distancia": "Nenhum", "cavebot": "Nenhum"},
     "ligado": {"healing": False, "food": False, "spells": False, "runes": False, "targeting": False,
-               "cavebot": False},
+               "distancia": False, "cavebot": False},
     "healing": [
         {"ativo": True, "cond": "HP", "op": "<=", "valor": 60,
          "acao": acao("item", "small health potion"), "espera_ms": 1000},
@@ -53,12 +55,14 @@ PADRAO = {
     "targeting": {"todos": False, "prioridade": "First in list", "clicar_atras": True, "criaturas": [],
                   "modo": "Client", "tecla_chase": "Nenhum", "tecla_stand": "Nenhum", "distancia": 3},
     "cavebot": {"rota": [], "nome": "", "gravando": False, "distancia": 4, "corda": "Nenhum",
-                "parar_atacar": True},
+                "parar_atacar": True, "tecla_tera": "Nenhum", "tirar_corpo": True, "desistir_s": 20},
+    # caçar de longe (arco/besta): mantém distância e repõe o quiver
+    "distancia": {"minima": 3, "maxima": 6, "repor": "Nunca", "tecla": "Nenhum", "a_cada_s": 60},
 }
 
-MODULOS = ["healing", "food", "spells", "runes", "targeting", "cavebot"]
-NOMES_MODULOS = {"healing": "Healing", "food": "Food", "spells": "Spells", "runes": "Runes",
-                 "targeting": "Targeting", "cavebot": "CaveBot"}
+MODULOS = ["healing", "food", "spells", "runes", "targeting", "distancia", "cavebot"]
+NOMES_MODULOS = {"healing": "Cura", "food": "Comida", "spells": "Magias", "runes": "Runas",
+                 "targeting": "Ataque", "distancia": "Distância", "cavebot": "CaveBot"}
 
 
 def _arquivo(personagem):
@@ -82,6 +86,8 @@ def carregar(personagem):
             salvo = json.load(f)
         if salvo.get("versao") == VERSAO_CFG:
             cfg = _mesclar(cfg, salvo)
+            if "distancia" not in salvo:  # até a 0.12 a distância ficava no Targeting
+                cfg["distancia"]["minima"] = int(salvo.get("targeting", {}).get("distancia", 3) or 3)
         else:  # configuração das versões antigas: aproveita só as posições
             cfg["regioes"] = _mesclar(cfg["regioes"], salvo.get("regioes", {}))
     except (OSError, ValueError):
@@ -114,4 +120,4 @@ def descrever_acao(a):
         return a["item"] or "(item?)"
     if a["tipo"] == "magia":
         return a["texto"] or "(magia?)"
-    return f"key {a['tecla']}"
+    return f"tecla {a['tecla']}"

@@ -12,6 +12,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 
 import numpy as np
 
@@ -26,7 +27,15 @@ _NOME_BASE = re.compile(r"mapa_(\d+)_(\d+)_(\d+)\.png$")
 LIMITE = 300.0             # diferença média aceita com cores exatas (dá ~0)
 LIMITE_TOLERANTE = 1500.0  # print com perda dá ~950
 MIN_PIXELS = 120
+MARGEM = 64
+MIN_PERTO = 24             # andar pequeno (torre): basta isso, se for perto de onde já estava
+
+# Cores do minimapa do Tibia: amarelo = escada, buraco, bueiro, ponto de corda. Estas aqui não dá para pisar.
+AMARELO = (255, 255, 0)
+PAREDES = {(0, 0, 0), (255, 51, 0), (153, 51, 0), (102, 102, 102), (0, 102, 0), (51, 102, 153),
+           (51, 0, 204), (255, 102, 0)}
 _TRAVA = threading.Lock()
+_LADOS = ((0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1))
 
 
 def pasta_compartilhada():
@@ -149,7 +158,7 @@ class Mapa:
             pass
 
     @staticmethod
-    def _comparar(r, r2, k, k3, t, m3, m1):
+    def _comparar(r, r2, k, k3, t, m3, m1, perto=None):
         """Diferença média só onde o mapa salvo conhece o lugar (o que a tela mostra e o arquivo ainda
         não tem não conta). Devolve (nota, x, y); lugar com menos de 60% conhecido não vale."""
         a = cv2.matchTemplate(r2, m3, cv2.TM_CCORR)
@@ -160,15 +169,19 @@ class Mapa:
         nota[n < 0.6 * float(m1.sum())] = 1e12
         nota = np.nan_to_num(nota, nan=1e12, posinf=1e12)
         mn, _, loc, _ = cv2.minMaxLoc(nota)
+        if perto:  # empate (chão todo igual): fica com o mais perto de onde estava
+            ys, xs = np.nonzero(nota <= mn + 0.5)
+            i = int(np.argmin(np.maximum(abs(xs - perto[0]), abs(ys - perto[1]))))
+            loc = (int(xs[i]), int(ys[i]))
         conhecido = float(n[loc[1], loc[0]]) / max(1.0, float(m1.sum()))
         return mn, loc[0], loc[1], conhecido
 
     # ------------------------------------------------------------ carregar ---
-    def carregar(self, pasta_cliente=None, forcar=False):
+    def carregar(self, pasta_cliente=None, forcar=False, perdido=False):
         """Lê o mapa explorado do cliente (e o andar 7 que vem junto com o bot)."""
         if pasta_cliente:
             self.pasta = pasta_cliente
-        if not forcar and time.monotonic() - self._lido < 60 and self.andares:
+        if not forcar and time.monotonic() - self._lido < (12 if perdido else 60) and self.andares:
             return
         self._lido = time.monotonic()
         self.salvar_aprendido()  # o que aprendeu da tela entra no mapa (inclusive fora da área antiga)
@@ -194,10 +207,11 @@ class Mapa:
                         pass
         andares = {}
         for z, lista in pedacos.items():
-            x0 = min(p[0] for p in lista)
-            y0 = min(p[1] for p in lista)
-            x1 = max(p[0] + p[2].shape[1] for p in lista)
-            y1 = max(p[1] + p[2].shape[0] for p in lista)
+            # margem em volta: na beirada do mapa o minimapa da tela passa do que está salvo
+            x0 = min(p[0] for p in lista) - MARGEM
+            y0 = min(p[1] for p in lista) - MARGEM
+            x1 = max(p[0] + p[2].shape[1] for p in lista) + MARGEM
+            y1 = max(p[1] + p[2].shape[0] for p in lista) + MARGEM
             img = np.zeros((y1 - y0, x1 - x0, 3), np.uint8)
             for x, y, im, _ in sorted(lista, key=lambda p: p[3]):  # o explorado por cima do de fábrica
                 h, w = im.shape[:2]
@@ -223,7 +237,10 @@ class Mapa:
                         continue
                     bh, bw = b.shape[0] // s, b.shape[1] // s
                     blocos = b.reshape(bh, s, bw, s, 3)
-                    igual = (blocos == blocos[:, :1, :, :1]).all(axis=(1, 3, 4)).mean()
+                    cheios = blocos.any(axis=(1, 3, 4))  # só onde tem mapa: o preto "combina" com qualquer zoom
+                    if cheios.sum() < 6:
+                        continue
+                    igual = (blocos == blocos[:, :1, :, :1]).all(axis=(1, 3, 4))[cheios].mean()
                     if igual > 0.9 and (achou is None or igual > achou[0]):
                         achou = (igual, py, px)
             if achou:
@@ -289,7 +306,8 @@ class Mapa:
             masc = paleta & ~preto & ~branco
         else:  # imagem com perda: usa tudo menos o escuro (não explorado) e o branco (cruz)
             masc = (modelo.max(axis=2) > 30) & (modelo.min(axis=2) < 235)
-        if masc.sum() < MIN_PIXELS:
+        poucos = masc.sum() < MIN_PIXELS
+        if masc.sum() < MIN_PERTO or (poucos and not (exato and ultimo)):
             return None, "minimapa sem nada explorado"
         tx = int((cruz[0] - px) // s)
         ty = int((cruz[1] - py) // s)
@@ -301,40 +319,90 @@ class Mapa:
                                                    abs(z - (ultimo[2] if ultimo else 7))))
         melhor = None
         bom = LIMITE / 4 if exato else LIMITE_TOLERANTE * 0.8  # bom o bastante: para de procurar
-        for z in ordem:
+
+        def procurar(z, perto):
+            nonlocal melhor
             ax, ay, ref = self.andares[z]
-            pr = self._prep(z)
-            cortes = []
-            if ultimo and abs(z - ultimo[2]) <= 1:  # perto de onde estava (ou subiu/desceu ali): rápido
+            partes, jx, jy = self._prep(z), 0, 0
+            if perto:
                 cx, cy = ultimo[0] - ax - tx, ultimo[1] - ay - ty
-                m = 12
-                cortes.append((max(0, cx - m), max(0, cy - m)))
-            if self._cheia_ok:
-                cortes.append(None)  # mapa inteiro do andar: pesado, no máx. a cada 2 s
-            for corte in cortes:
-                if corte:
-                    jx, jy = corte
-                    partes = [q[jy:jy + h + 24, jx:jx + w + 24] for q in pr]
-                else:
-                    jx = jy = 0
-                    partes = pr
-                if partes[0].shape[0] < h or partes[0].shape[1] < w:
-                    continue
-                nota, lx, ly, conh = self._comparar(*partes, t, m3, m1)
-                if melhor is None or nota < melhor[0]:
-                    melhor = (nota, z, lx + jx, ly + jy, conh)
-                if nota < bom:
+                jx, jy = max(0, cx - 12), max(0, cy - 12)
+                partes = [q[jy:jy + h + 24, jx:jx + w + 24] for q in partes]
+                perto = (cx - jx, cy - jy)
+            if partes[0].shape[0] < h or partes[0].shape[1] < w:
+                return
+            nota, lx, ly, conh = self._comparar(*partes, t, m3, m1, perto or None)
+            if melhor is None or nota < melhor[0]:
+                melhor = (nota, z, lx + jx, ly + jy, conh)
+
+        # 1) perto de onde estava: compara este andar com o de cima e o de baixo (andares de torre são
+        #    quase iguais: só um quadrado amarelo muda) e fica com o mais parecido
+        if ultimo:
+            for z in ordem:
+                if abs(z - ultimo[2]) <= 1:
+                    procurar(z, True)
+                    if z == ultimo[2] and melhor and melhor[0] < 0.5:
+                        break  # igualzinho: nem precisa olhar os outros
+        # 2) mapa inteiro: pesado, no máx. a cada 2 s, e nunca com poucos quadrados (daria lugar errado)
+        if self._cheia_ok and not poucos and not (melhor and melhor[0] < bom):
+            for z in ordem:
+                procurar(z, False)
+                if melhor and melhor[0] < bom:
                     break
-            if melhor and melhor[0] < bom:
-                break
         if melhor is None or melhor[0] > (LIMITE if exato else LIMITE_TOLERANTE):
             return None, "não reconheci o minimapa"
         nota, z, lx, ly, conh = melhor
         ax, ay, _ = self.andares[z]
         pos = (ax + lx + tx, ay + ly + ty, z)
-        if exato and nota < LIMITE / 10 and conh >= 0.8:
+        if exato and not poucos and nota < 8 and conh >= 0.8:
             self._aprender(modelo, masc, z, ax + lx, ay + ly)
         self.zoom = s
         info = {"zoom": s, "fase": (py, px), "cruz": (x0 + cruz[0], y0 + cruz[1]), "regiao": regiao,
                 "nota": nota}
         return pos, info
+
+    # ------------------------------------------------ o que tem em cada quadrado ---
+    def cor(self, x, y, z):
+        """Cor do quadrado no mapa, ou None se não conhece."""
+        a = self.andares.get(z)
+        if a is None:
+            return None
+        ax, ay, ref = a
+        if not (0 <= y - ay < ref.shape[0] and 0 <= x - ax < ref.shape[1]):
+            return None
+        c = tuple(int(v) for v in ref[y - ay, x - ax])
+        return c if any(c) else None
+
+    def andavel(self, x, y, z):
+        """True/False, ou None se o mapa não conhece o quadrado."""
+        c = self.cor(x, y, z)
+        return None if c is None else c not in PAREDES
+
+    def amarelos(self, x, y, z, raio=2):
+        """Escadas/buracos marcados no mapa em volta de (x, y), do mais perto para o mais longe."""
+        out = [(a, b) for b in range(y - raio, y + raio + 1) for a in range(x - raio, x + raio + 1)
+               if self.cor(a, b, z) == AMARELO]
+        return sorted(out, key=lambda p: (max(abs(p[0] - x), abs(p[1] - y)), abs(p[0] - x) + abs(p[1] - y)))
+
+    def distancias(self, pos, alvos, limite=120):
+        """Passos andando de pos até cada alvo (x, y) do mesmo andar: {(x, y): passos}. Alvo que não está
+        aqui = não dá para chegar andando (parede no meio). Não passa por cima de escada/buraco."""
+        x0, y0, z = pos
+        faltam = {(a[0], a[1]) for a in alvos}
+        fim = {}
+        vistos = {(x0, y0)}
+        fila = deque([(x0, y0, 0)])
+        while fila and faltam:
+            x, y, d = fila.popleft()
+            for a in list(faltam) if d == 0 else ((x, y),):
+                if a == (x, y) and a in faltam:
+                    fim[a] = d
+                    faltam.discard(a)
+            if d >= limite or (d and self.cor(x, y, z) == AMARELO):
+                continue
+            for dx, dy in _LADOS:
+                p = (x + dx, y + dy)
+                if p not in vistos and (self.andavel(p[0], p[1], z) or p in faltam):
+                    vistos.add(p)
+                    fila.append((p[0], p[1], d + 1))
+        return fim

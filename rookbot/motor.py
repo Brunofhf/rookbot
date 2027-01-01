@@ -5,9 +5,17 @@ import queue
 import threading
 import time
 
-from . import cavebot, config, itens, mapa, notificar, texto, vision, win
+from . import cavebot, config, distancia, itens, mapa, notificar, registro, texto, vision, win
 
 PERIODO = 0.12
+
+
+def _onde(e):
+    """Arquivo e linha do erro, para o histórico."""
+    tb = e.__traceback__
+    while tb and tb.tb_next:
+        tb = tb.tb_next
+    return f"({os.path.basename(tb.tb_frame.f_code.co_filename)}:{tb.tb_lineno})" if tb else ""
 
 
 class Motor:
@@ -39,6 +47,10 @@ class Motor:
         self.desconhecidos = []       # máscaras de nomes que não são monstros (jogadores/NPCs)
         self.rec = texto.Reconhecedor(itens.CRIATURAS)
         self.mapa = mapa.Mapa()
+        self.registro = registro.Registro(self)
+        self.longe = distancia.Distancia(self)
+        self._teimoso = None          # (quem, menor vida, desde quando): monstro que não perde vida
+        self._desisti = None          # (nome, vida, até quando): o CaveBot segue sem ele
         self.cave = cavebot.CaveBot(self)
         self.novidades_cave = False   # rota mudou (gravando)
         self._ocupado = False         # tem monstro para matar
@@ -110,6 +122,8 @@ class Motor:
     def alternar(self):
         self.ligado = not self.ligado
         self._t.pop("food", None)  # come logo ao ligar
+        ligados = [config.NOMES_MODULOS[k] for k in config.MODULOS if self.modulo_ligado(k)]
+        self.registro.anotar("Bot LIGADO: " + (", ".join(ligados) or "nada") if self.ligado else "Bot DESLIGADO")
         win.bip(1500 if self.ligado else 700, 120)
 
     def ja_respondi(self):
@@ -123,6 +137,7 @@ class Motor:
     def _disparar(self, img):
         self.alarme = True
         self.alarme_desde = time.monotonic()
+        self.registro.anotar("ALARME: !check do servidor")
         g = self.cfg["geral"]
         if g.get("telegram") and g.get("tg_token") and g.get("tg_chat"):
             jogo = vision._recorte(img, self.cfg["regioes"]["jogo"])
@@ -142,6 +157,7 @@ class Motor:
             return
         self._avisado[chave] = agora
         self.alerta = f"{time.strftime('%H:%M')} {texto}"
+        self.registro.anotar("ALARME: " + texto)
 
         def som():
             for _ in range(3):
@@ -245,6 +261,7 @@ class Motor:
                 self._passo()
             except Exception as e:  # nunca deixa o bot morrer por um erro bobo
                 self.status = {"msg": f"Erro: {e!r}"}
+                self.registro.anotar(f"Erro no bot: {e!r} {_onde(e)}", 60)
             self._lento = time.perf_counter() - t0
             time.sleep(max(0.0, PERIODO - (time.perf_counter() - t0)))
 
@@ -418,13 +435,14 @@ class Motor:
         # CaveBot: posição pelo minimapa; o gravador funciona mesmo com o bot desligado
         cv = cfg["cavebot"]
         pos_antes = self.cave.pos
-        precisa = cv.get("gravando") or (lig.get("cavebot") and self.ligado)
+        precisa = cv.get("gravando") or ((lig.get("cavebot") or lig.get("distancia")) and self.ligado)
         if precisa or self._pronto("pos_tela", 1.0):  # sem CaveBot: só para mostrar, 1x por segundo
             pos = self.cave.atualizar_posicao(img)
         else:
             pos = self.cave.pos
         self.status["pos"] = pos
         self.status["laco"] = self._lento
+        self.cave.ver_mana(mana_pts)
         if cv.get("gravando"):
             self.cave.gravar(pos)
             if pos is None:
@@ -492,15 +510,18 @@ class Motor:
         self._ocupado = False
         if lig["targeting"] or lig["runes"]:
             self._ataque(img, battle, lig)
+        if lig.get("distancia"):
+            self.longe.passo(img, battle)
 
         agora = time.monotonic()
         # CaveBot: segue a rota (para enquanto tem monstro para matar e espera o loot)
         if lig.get("cavebot") and not cv.get("gravando"):
             self.cave.confirmar_andar(pos_antes, pos)
-            ocupado = (self._ocupado or agora - self._fim_luta < 1.0)  # 1 s para o loot automático do jogo and cv.get("parar_atacar", True)
+            # para enquanto tem monstro para matar e mais 1 s para o loot automático do jogo
+            ocupado = bool(cv.get("parar_atacar", True)) and (self._ocupado or agora - self._fim_luta < 1.0)
             self.cave.seguir(img, pos, ocupado)
             parado = self.cave.parado_ha()
-            if g.get("al_parado", True) and not ocupado and parado > 120:
+            if g.get("al_parado", True) and not self._atacava and parado > 120:
                 self.avisar("parado", f"CaveBot parado há {int(parado // 60)} min "
                                       f"(em {pos[0]}, {pos[1]}, {pos[2]})." if pos else
                             "CaveBot sem saber onde está há 2 min.", img, repetir=600)
@@ -606,6 +627,8 @@ class Motor:
         t = self.cfg["targeting"]
         c = self.criatura(nome) or {}
         m = c.get("modo") or "Default"
+        if m == "Default" and self.cfg["ligado"].get("distancia"):
+            return "Keep distance"
         return t.get("modo", "Client") if m == "Default" else m
 
     def _modo_ataque(self, img, modo):
@@ -621,44 +644,8 @@ class Motor:
             win.tecla(self.hwnd, tecla)
             self._modo_cli, self._modo_t = quer, agora
         if modo == "Keep distance":
-            self._manter_distancia(img, int(t.get("distancia", 3) or 3))
-
-    def _manter_distancia(self, img, quer):
-        """Ataque andando: se o alvo (quadrado vermelho na tela do jogo) chegar perto, dá um passo para longe."""
-        jogo = self.cfg["regioes"].get("jogo")
-        if not jogo:
-            return
-        agora = time.monotonic()
-        if agora - getattr(self, "_passo_t", 0) < 0.45:
-            return
-        alvo = vision.alvo_na_tela(img, jogo)
-        if alvo is None:
-            self.status["distancia"] = None
-            return
-        dx, dy = alvo
-        dist = max(abs(dx), abs(dy))
-        self.status["distancia"] = dist
-        if dist >= quer or dist == 0:
-            self._kite = None
-            return
-        sx = -1 if dx > 0 else (1 if dx < 0 else 0)
-        sy = -1 if dy > 0 else (1 if dy < 0 else 0)
-        opcoes = []
-        if abs(dx) >= abs(dy):
-            opcoes += [(sx, 0), (0, sy)] if sy else [(sx, 0), (0, 1), (0, -1)]
-        else:
-            opcoes += [(0, sy), (sx, 0)] if sx else [(0, sy), (1, 0), (-1, 0)]
-        opcoes = [o for o in opcoes if o != (0, 0)]
-        # se o último passo não afastou (parede, monstro no caminho), tenta a próxima direção
-        ant = getattr(self, "_kite", None)
-        i = 0
-        if ant and ant[0] == alvo and agora - ant[2] < 2.0:
-            i = (ant[1] + 1) % len(opcoes)
-        px, py = opcoes[i]
-        nome = {(1, 0): "Right", (-1, 0): "Left", (0, 1): "Down", (0, -1): "Up"}[(px, py)]
-        win.tecla(self.hwnd, nome)
-        self._kite = (alvo, i, agora)
-        self._passo_t = agora
+            d = self.cfg["distancia"]
+            self.longe.manter(img, int(d.get("minima", 3) or 3), int(d.get("maxima", 6) or 6))
 
     def _na_tela(self, img):
         """Criaturas na tela do jogo pela barrinha de vida: [(distância, vida%)] da mais perto para a mais longe."""
@@ -699,6 +686,39 @@ class Motor:
                 win.clique(self.hwnd, x, y, trazer_para_frente=not self.cfg["targeting"]["clicar_atras"])
                 return
 
+    def _eh_desistido(self, nome, vida):
+        d = self._desisti
+        return bool(d) and d[0] == nome and abs(d[1] - vida) <= 3
+
+    def _vigiar_teimoso(self, img, battle, ids, lig):
+        """Monstro que não dá para alcançar (atrás da parede, em outro buraco): se a vida do alvo não cai por
+        N segundos, o CaveBot segue a rota sem ele. Devolve True enquanto está desistindo."""
+        agora = time.monotonic()
+        limite = int(self.cfg["cavebot"].get("desistir_s", 20) or 0)
+        if not limite or not (lig.get("cavebot") and lig.get("targeting")):
+            self._teimoso = self._desisti = None
+            return False
+        alvo = next(((n, e["vida"]) for e, n in zip(battle, ids) if vision.esta_atacando(img, e)), None)
+        if alvo is None:  # tem monstro na lista, mas o ataque nem começa
+            alvo = next(((n, e["vida"]) for e, n in zip(battle, ids)
+                         if n and (self.criatura(n) or {}).get("atacar") and not self._eh_desistido(n, e["vida"])), None)
+        if self._desisti:
+            d = self._desisti
+            if agora > d[2] or (alvo and alvo[0] == d[0] and alvo[1] < d[1] - 3):
+                self._desisti = None  # passou o tempo, ou começou a apanhar
+        if alvo is None:
+            self._teimoso = None
+            return self._desisti is not None
+        t = self._teimoso
+        if t is None or t[0] != alvo[0] or alvo[1] < t[1] or alvo[1] > t[1] + 25:
+            self._teimoso = (alvo[0], alvo[1], agora)
+        elif agora - t[2] > limite and not self._desisti:
+            self._desisti = (alvo[0], alvo[1], agora + 15)
+            self._teimoso = None
+            nome = (alvo[0] or "monstro").title()
+            self.registro.anotar(f"Desisti de {nome} ({alvo[1]}% de vida): não perde vida há {limite} s")
+        return self._desisti is not None
+
     def _ataque(self, img, battle, lig):
         t = self.cfg["targeting"]
         cri = t["criaturas"]
@@ -712,13 +732,14 @@ class Motor:
             self.avisar("jogador", f"{jog} jogador(es)/desconhecido(s) na Battle List.", img, repetir=180)
         assinatura = tuple(ids)
         self.status["monstros"] = sum(1 for i in ids if i)
+        desisti = self._vigiar_teimoso(img, battle, ids, lig)
 
         if lig["runes"] and not atacando:
             for r in self.cfg["runes"]["regras"]:
                 if r["ativo"]:
                     self.info_regras[id(r)] = "sem alvo"
         if atacando:
-            self._ocupado = bool(lig["targeting"])
+            self._ocupado = bool(lig["targeting"]) and not desisti
             self.avisos.pop("targeting", None)
             self._clique = None
             self._falhas = 0
@@ -741,7 +762,8 @@ class Motor:
         if not lig["targeting"]:
             self.avisos.pop("targeting", None)
             return
-        alvos = [e for e, n in zip(battle, ids) if n and (self.criatura(n) or {}).get("atacar")]
+        alvos = [e for e, n in zip(battle, ids) if n and (self.criatura(n) or {}).get("atacar")
+                 and not (desisti and self._eh_desistido(n, e["vida"]))]
         self._ocupado = bool(alvos)
 
         agora = time.monotonic()
