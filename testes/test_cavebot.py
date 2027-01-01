@@ -52,6 +52,11 @@ class Gravar(unittest.TestCase):
         self.assertEqual(w.cave.marcar("rope"), "ultima")
         self.assertEqual([m["tipo"] for m in w.cave.cfg["rota"] if m["tipo"] != "walk"], ["step", "rope"])
         Relogio.agora += 30
+        x, y, z = w.cave._antes
+        w.cave._antes = (x + 12, y, z)   # 30 s depois e já longe dali: vale para a próxima
+        self.assertEqual(w.cave.marcar("use"), "proxima")
+        w.cave._antes, w.cave._marca = (x, y, z), None
+        Relogio.agora += 40              # ainda perto, mas já faz mais de 1 min
         self.assertEqual(w.cave.marcar("use"), "proxima")
 
 
@@ -138,6 +143,54 @@ class Seguir(unittest.TestCase):
         w.cave.cfg["rota"] = [{"tipo": "walk", "x": p(x, 0)[0], "y": p(0, y)[1], "z": 7}
                               for x, y in ((5, 1), (1, 3), (4, 5))]
         self.assertEqual(w.cave._reencontrar((*p(3, 1), 7)), 1)
+
+
+class EscadaDePisar(unittest.TestCase):
+    """Print de 1/1/2027: escada larga gravada como "Escada de mão" porque o jogador tinha acabado de pegar o loot."""
+
+    def mundo(self, sobe):
+        cima = CIMA.replace("H", "D").format(f="D")
+        w = Mundo({7: cima, 8: BAIXO.format(s=sobe)}, (*p(10, 4), 7), corda=False)
+        grava = w._grava
+
+        def com_loot(cego=0):
+            w.cave._ultimo_direito = Relogio.agora - 0.5   # botão direito no corpo o tempo todo
+            grava(cego)
+        w._grava = com_loot
+        return w
+
+    def test_grava_como_pisar_mesmo_pegando_loot(self):
+        w = self.mundo("S")
+        w.jogar([p(4, 3), p(3, 2), p(8, 4), p(15, 1), p(16, 2), p(12, 4)])
+        mud = [wp for wp in w.cave.cfg["rota"] if wp["tipo"] != "walk"]
+        self.assertEqual([m["tipo"] for m in mud], ["step", "step"])
+        self.assertEqual((mud[1]["x"] + mud[1]["alvo"][0], mud[1]["y"] + mud[1]["alvo"][1]), p(16, 2))
+
+    def test_rota_ja_gravada_errado_pisa_de_primeira(self):
+        w = self.mundo("S")
+        w.jogar([p(4, 3), p(3, 2), p(8, 4), p(15, 1), p(16, 2), p(12, 4)])
+        wp = [x for x in w.cave.cfg["rota"] if x["tipo"] != "walk"][1]
+        wp.update(tipo="use", alvo=[1, -1])   # como a 0.13.0 gravou
+        w.seguir(120)
+        self.assertEqual(wp["tipo"], "step")
+        self.assertTrue(any("na 1ª tentativa" in l for l in w.log), w.log)
+        self.assertEqual(w.falas, [])         # não gastou mana com exani tera
+        self.assertGreaterEqual(w.voltas(), 3)
+
+    def test_escada_para_o_sul(self):
+        """No mapa é igual à escada de mão: se errar na gravação, acerta na 2ª tentativa."""
+        w = self.mundo("Z")
+        w.jogar([p(4, 3), p(3, 2), p(8, 4), p(15, 1), p(16, 2), p(12, 4)])
+        w.seguir(300)
+        self.assertGreaterEqual(w.voltas(), 8)
+        self.assertEqual([x["tipo"] for x in w.cave.cfg["rota"] if x["tipo"] != "walk"], ["step", "step"])
+        self.assertEqual(w.falas, [])
+
+    def test_botao_um_pouco_depois_muda_a_ultima(self):
+        w = self.mundo("S")
+        w.jogar([p(4, 3), p(3, 2), p(8, 4), p(15, 1), p(16, 2)])
+        Relogio.agora += 30
+        self.assertEqual(w.cave.marcar("use"), "ultima")
 
 
 if __name__ == "__main__":

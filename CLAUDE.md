@@ -194,6 +194,11 @@ Actions (Releases) e peça o resultado.
   monstros anda de seta até 4 quadrados para onde menos vizinhos são livres no mapa. Simulação no mapa dele: cercado por
   5+, a média colada caiu de 5,9 para 4,3. Não testado no jogo (setas com perseguir ligado, caixas que o mapa não mostra).
 
+  **Escada larga gravada como "de mão"** (prints na cave dos minotauros, 12→11): quem sobe por escada de pisar aparece ao NORTE
+  (ou ao lado) da marca amarela; de mão/corda/tera, ao SUL. `_de_pisar` usa isso na gravação e, em rota já gravada errada,
+  tenta pisar primeiro. Escada que sobe para o sul é igual no mapa: tenta pisar na 2ª. Botão do jeito com uma subida
+  selecionada na lista muda aquela, mesmo gravando.
+
 ## Testes e publicação
 - `testes/`: `falso.py` (rookbot.win de mentira), `mundo.py` (mini Tibia), `test_*.py`, `fumaca_janela.py`.
   Rode as partes em paralelo (`python -m unittest test_cavebot` etc.; `test_completo` leva ~1 min).

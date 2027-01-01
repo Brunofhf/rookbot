@@ -255,11 +255,14 @@ class CaveBot:
 
     # ------------------------------------------------------------- gravação ---
     def marcar(self, tipo):
-        """Botões da gravação: diz como foi a mudança de andar que acabou de acontecer (até 15 s) ou como vai ser
-        a próxima (até 60 s). Devolve "ultima" ou "proxima"."""
+        """Botões da gravação: diz como foi a mudança de andar que acabou de acontecer (até 15 s, ou até 1 min se
+        você ainda está ali perto) ou como vai ser a próxima (até 60 s). Devolve "ultima" ou "proxima"."""
         agora = time.monotonic()
         rota = self.cfg["rota"]
-        if agora - self._mudou_t < 15:
+        ult = next((w for w in reversed(rota) if w["tipo"] != "walk"), None)
+        perto = ult and ult.get("para") and self._antes and self._antes[2] == ult["para"][2] and \
+            _dist(self._antes, ult["para"]) <= 5
+        if agora - self._mudou_t < (60 if perto else 15):
             for k in range(len(rota) - 1, -1, -1):
                 if rota[k]["tipo"] != "walk":
                     self.trocar_tipo(k, tipo)
@@ -279,6 +282,17 @@ class CaveBot:
         self.m.novidades_cave = True
         return True
 
+    def _de_pisar(self, z, para):
+        """Escada larga, de pisar: quem sobe ou desce aparece ao norte ou ao lado da marca amarela (na corda, magia e
+        escada de mão é sempre ao sul; no buraco, em cima). Devolve o quadrado dela, ou None se não der certeza."""
+        amar = self._mapa("amarelos", para[0], para[1], z, 1) or []
+        desce = para[2] > z
+        if (para[0], para[1]) in amar or not desce and (para[0], para[1] - 1) in amar:
+            return None
+        lados = [a for a in amar if abs(a[0] - para[0]) + abs(a[1] - para[1]) == 1]
+        norte = [a for a in lados if a[1] == para[1] + 1]
+        return norte[0] if norte else lados[0] if len(lados) == 1 else None
+
     def _adivinhar(self, ant, pos):
         """Como mudou de andar: pelo que você apertou, pela mana gasta e por onde apareceu."""
         agora = time.monotonic()
@@ -286,6 +300,9 @@ class CaveBot:
             tipo, self._marca = self._marca[0], None
             return tipo
         sobe = pos[2] < ant[2]
+        q = self._de_pisar(ant[2], pos)
+        if q and (q[1] == pos[1] + 1 or agora - self._ultimo_direito > 4 or not sobe):
+            return "step"  # o botão direito de pouco antes era para pegar o loot
         if sobe:
             if agora - self._ultima_corda < 5:
                 return "rope"
@@ -309,6 +326,10 @@ class CaveBot:
         """(x, y) da escada/buraco no andar de onde saiu. O minimapa marca esses quadrados em amarelo."""
         amar = self._mapa("amarelos", ant[0], ant[1], ant[2], 3) or []
         sobe = pos[2] < ant[2]
+        if tipo == "step":
+            q = self._de_pisar(ant[2], pos)
+            if q and _dist(ant, q) <= 3:
+                return q
         if tipo in ("use", "rope", "tera") and sobe:
             certo = (pos[0], pos[1] - 1)  # no Tibia você aparece 1 quadrado ao sul da corda/escada de mão
         elif not sobe and _dist(ant, pos) <= 1 and (pos[0], pos[1]) != (ant[0], ant[1]):
@@ -791,6 +812,12 @@ class CaveBot:
             plano += [("limpar", certo), (t, certo), ("limpar", certo), (t, certo)]
         else:
             plano += [(t, certo)]
+        if t != "step" and not wp.get("ok"):
+            q = self._de_pisar(wp["z"], wp["para"])
+            if q and _dist(q, (wp["x"], wp["y"])) <= 1:
+                plano.insert(0, ("step", (q[0] - wp["x"], q[1] - wp["y"])))  # gravada com o jeito errado
+            elif t == "use" and certo != (0, 0):
+                plano.insert(1, ("step", certo))  # escada de pisar que joga para o sul é igualzinha no mapa
         if wp.get("ok", 0) >= 2:
             return plano  # já funcionou antes aqui: não inventa outro jeito
         plano += [(t, a) for a in meus[1:4]]

@@ -1,7 +1,7 @@
 """Mini Tibia para testar o CaveBot: andares, buracos, escadas de mão, pontos de corda e corpos no chão.
 
 Mapa em letras: '#' parede, '.' chão, 'H' buraco (pisou, caiu), 'L' escada de mão (usar), 'R' ponto de corda
-(corda, ou exani tera em cima dele), 'S' escada de andar que sobe para o norte (joga 2 para a frente).
+(corda, ou exani tera em cima dele), 'S' escada de pisar que sobe para o norte, 'Z' que sobe para o sul, 'D' que desce para o sul.
 Subir por corda/magia/escada de mão aparece 1 quadrado ao sul, como no jogo."""
 import types
 from collections import deque
@@ -11,7 +11,7 @@ import numpy as np
 from rookbot import cavebot, mapa, win
 
 CORES = {"#": (153, 51, 0), ".": (153, 102, 51), "H": (255, 255, 0), "L": (255, 255, 0), "R": (255, 255, 0),
-         "S": (255, 255, 0)}
+         "S": (255, 255, 0), "Z": (255, 255, 0), "D": (255, 255, 0)}
 X0, Y0 = 32000, 32000
 LADOS = [(a, b) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
 
@@ -77,7 +77,7 @@ class Mundo:
                 return out[::-1]
             for a, b in LADOS:
                 q = (p[0] + a, p[1] + b)
-                if q not in de and self.em(*q, z) != "#" and (q == alvo or self.em(*q, z) not in "HS"):
+                if q not in de and self.em(*q, z) != "#" and (q == alvo or self.em(*q, z) not in "HSZD"):
                     de[q] = p
                     fila.append(q)
         return []
@@ -93,6 +93,10 @@ class Mundo:
             self._vai((x, y, z + 1))
         elif c == "S":
             self._vai((x, y - 1, z - 1))
+        elif c == "Z":
+            self._vai((x, y + 1, z - 1))
+        elif c == "D":
+            self._vai((x, y + 1, z + 1))
 
     def tempo(self, seg=0.15):
         Relogio.agora += seg

@@ -909,7 +909,13 @@ class Janela:
 
         def marcar(t):
             if cv["gravando"]:
-                self.m.cave.marcar(t)
+                k = sel()
+                if k is not None and k < len(cv["rota"]) and cv["rota"][k]["tipo"] != "walk":
+                    with self.m.trava:  # escolheu uma subida/descida na lista: é essa que quer trocar
+                        self.m.cave.trocar_tipo(k, t)
+                    tv.selection_remove(tv.selection())
+                else:
+                    self.m.cave.marcar(t)
                 win.bip(1300, 60)
                 atualizar_lista()
                 return
