@@ -92,6 +92,32 @@ class PosicaoNaJanela(Base):
         self.assertEqual(vistas, [None, (5, 5, 7)])
 
 
+class LutarNoCanto(Base):
+    def test_liga_desliga_e_para_de_perseguir(self):
+        m = self.m
+        e = {"vida": 90, "nome": None, "clique": (1, 1)}
+        t0 = vision.esta_atacando, motor.vision.assinatura_nome
+        vision.esta_atacando = lambda img, x: True
+        vision.assinatura_nome = lambda img, x: None
+        m._conhecer = lambda img, x: "rat"
+        m._vigiar_teimoso = lambda *a: False
+        chamadas, modos = [], []
+        m.canto.passo = lambda img, n: chamadas.append(n)
+        m._modo_ataque = lambda img, modo: modos.append(modo)
+        t = m.cfg["targeting"]
+        t.update(modo="Chase", tecla_stand="F9")
+        lig = {"runes": False, "targeting": True, "cavebot": False}
+        try:
+            m._ataque(None, [e, e, e], lig)
+            self.assertEqual((chamadas, modos), ([], ["Chase"]))  # vem desligado
+            t["encostar"] = True
+            m.canto.ativo = True
+            m._ataque(None, [e, e, e], lig)
+            self.assertEqual((chamadas, modos), ([3], ["Chase", "Stand"]))
+        finally:
+            vision.esta_atacando, vision.assinatura_nome = t0
+
+
 class Config(Base):
     def test_config_antiga_continua_valendo(self):
         import json

@@ -1393,6 +1393,10 @@ class Janela:
                                                                       if k != "Default"}, 17),
                     dica="Vale para todos os monstros; na aba Monstros, o botão Modo muda só para um. "
                          "Com 'Distância' ligada no menu, o padrão vira manter distância.")
+        self._linha(f, "", lambda l: self._check(l, t, "encostar", "Cercado, lutar num canto: a partir de"),
+                    lambda l: self._numero(l, t, "encostar_n", 2, 8), "monstros",
+                    dica="Anda até 4 quadrados para um canto, beirada ou corredor, onde menos monstros alcançam você. "
+                         "Combina com a prioridade 'Mais perto'.")
         self._linha(f, "Tecla de Perseguir (Chase):", lambda l: self._escolha(l, t, "tecla_chase", teclas, 9))
         self._linha(f, "Tecla de Parado (Stand):", lambda l: self._escolha(l, t, "tecla_stand", teclas, 9),
                     dica="Ponha as mesmas teclas no Hotkeys do jogo.")

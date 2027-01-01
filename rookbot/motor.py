@@ -5,7 +5,7 @@ import queue
 import threading
 import time
 
-from . import cavebot, config, distancia, itens, mapa, notificar, registro, texto, vision, win
+from . import canto, cavebot, config, distancia, itens, mapa, notificar, registro, texto, vision, win
 
 PERIODO = 0.12
 
@@ -49,6 +49,7 @@ class Motor:
         self.mapa = mapa.Mapa()
         self.registro = registro.Registro(self)
         self.longe = distancia.Distancia(self)
+        self.canto = canto.Canto(self)
         self._teimoso = None          # (quem, menor vida, desde quando): monstro que não perde vida
         self._desisti = None          # (nome, vida, até quando): o CaveBot segue sem ele
         self.cave = cavebot.CaveBot(self)
@@ -437,7 +438,8 @@ class Motor:
         # CaveBot: posição pelo minimapa; o gravador funciona mesmo com o bot desligado
         cv = cfg["cavebot"]
         pos_antes = self.cave.pos
-        precisa = cv.get("gravando") or ((lig.get("cavebot") or lig.get("distancia")) and self.ligado)
+        precisa = cv.get("gravando") or self.ligado and (
+            lig.get("cavebot") or lig.get("distancia") or lig.get("targeting") and cfg["targeting"].get("encostar"))
         if precisa or self._pronto("pos_tela", 1.0):  # sem CaveBot: só para mostrar, 1x por segundo
             pos = self.cave.atualizar_posicao(img)
         else:
@@ -748,7 +750,12 @@ class Motor:
             if lig["targeting"]:
                 atual = next((e for e in battle if vision.esta_atacando(img, e)), None)
                 alvo = next((n for e, n in zip(battle, ids) if e is atual), None)
-                self._modo_ataque(img, self.modo_de(alvo))
+                modo = self.modo_de(alvo)
+                if t.get("encostar") and modo != "Keep distance":
+                    self.canto.passo(img, len(battle))
+                    if self.canto.ativo and modo == "Chase" and t.get("tecla_stand", "Nenhum") in win.TECLAS:
+                        modo = "Stand"  # no canto: não sai correndo atrás de quem está longe
+                self._modo_ataque(img, modo)
                 if t["prioridade"] == "Nearest" and len(battle) > 1:
                     self._trocar_para_perto(img, battle, ids, atual)
             if lig["runes"]:

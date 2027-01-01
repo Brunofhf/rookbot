@@ -190,6 +190,10 @@ Actions (Releases) e peça o resultado.
   (torre) podem confundir se um deles ainda não estiver no mapa. Abrir o bot já dentro de lugar desconhecido continua
   sem posição (`LUGAR_NOVO`): voltar até lugar conhecido ou relogar (o cliente parece salvar o mapa ao sair).
 
+  **Lutar num canto** (`canto.py`, pedido do usuário, print com 8 minotauros em volta; Ataque → Opções, vem desligado): com N+
+  monstros anda de seta até 4 quadrados para onde menos vizinhos são livres no mapa. Simulação no mapa dele: cercado por
+  5+, a média colada caiu de 5,9 para 4,3. Não testado no jogo (setas com perseguir ligado, caixas que o mapa não mostra).
+
 ## Testes e publicação
 - `testes/`: `falso.py` (rookbot.win de mentira), `mundo.py` (mini Tibia), `test_*.py`, `fumaca_janela.py`.
   Rode as partes em paralelo (`python -m unittest test_cavebot` etc.; `test_completo` leva ~1 min).

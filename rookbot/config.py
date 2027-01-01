@@ -53,7 +53,8 @@ PADRAO = {
     ]},
     "runes": {"regras": [{"ativo": True, "acao": acao("item", "light magic missile rune"), "espera_ms": 2000}]},
     "targeting": {"todos": False, "prioridade": "First in list", "clicar_atras": True, "criaturas": [],
-                  "modo": "Client", "tecla_chase": "Nenhum", "tecla_stand": "Nenhum", "distancia": 3},
+                  "modo": "Client", "tecla_chase": "Nenhum", "tecla_stand": "Nenhum", "distancia": 3,
+                  "encostar": False, "encostar_n": 3},  # cercado: lutar num canto
     "cavebot": {"rota": [], "nome": "", "gravando": False, "distancia": 4, "corda": "Nenhum",
                 "parar_atacar": True, "tecla_tera": "Nenhum", "tirar_corpo": True, "desistir_s": 20},
     # caçar de longe (arco/besta): mantém distância e repõe o quiver
