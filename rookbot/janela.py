@@ -132,6 +132,7 @@ class Janela:
         self._vm = {}
         self._secao = "healing"
         self._aba = {}                # seção -> aba aberta
+        self._digitado = {}           # personagem -> nome de rota digitado e ainda não salvo
         self._passado = []            # rotas antes de cada mudança (Desfazer)
 
         # ---- topo: liga/desliga, personagem, o que está ligado
@@ -229,6 +230,7 @@ class Janela:
         s.configure("T.Treeview", background=LISTA, fieldbackground=LISTA, foreground=TEXTO,
                     rowheight=estilo.px(36), font=F, borderwidth=0, relief="flat")
         s.layout("T.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
+        self.root.bind_class("TCombobox", "<MouseWheel>", lambda e: "break")  # a rodinha trocava a escolha sem querer
         s.configure("Rota.Treeview", background=LISTA, fieldbackground=LISTA, foreground=TEXTO,
                     rowheight=estilo.px(21), font=F, borderwidth=0, relief="flat", indent=4)
         s.layout("Rota.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
@@ -618,7 +620,8 @@ class Janela:
     # ---- gravar / seguir / parar
     def _cave_guardar(self):
         """Lembra a rota para o Desfazer."""
-        self._passado.append((self.m, copy.deepcopy(self.m.cfg["cavebot"]["rota"])))
+        cv = self.m.cfg["cavebot"]
+        self._passado.append((self.m, copy.deepcopy(cv["rota"]), cv.get("nome", "")))
         del self._passado[:-40]
 
     def _cave_gravar(self):
@@ -626,17 +629,20 @@ class Janela:
         if cv["gravando"]:
             self._cave_parar()
             return
+        r = "nova"
         if cv["rota"]:
-            r = messagebox.askyesnocancel(
-                "Rookbot", f"Já tem uma rota na tela ({len(cv['rota'])} pontos).\n\n"
-                           "Sim = continuar gravando no fim dela\nNão = começar uma rota nova", parent=self.root)
+            qual = f"A rota '{cv['nome']}'" if cv.get("nome") else "Uma rota sem nome"
+            r = self._perguntar(f"{qual} está na tela ({len(cv['rota'])} pontos). O que você quer gravar?",
+                                [("Rota nova", "nova"), ("Continuar esta", "continuar"), ("Cancelar", None)])
             if r is None:
                 return
-            if not r:
-                self._cave_guardar()
-                with self.m.trava:
-                    cv["rota"], cv["nome"] = [], ""
-                    self.m.cave.reiniciar()
+        if r == "nova":
+            self._cave_guardar()
+            if self._digitado.get(self.m.personagem, "").lower() in self._nomes_de_rota():
+                self._digitado.pop(self.m.personagem, None)  # era o nome da rota antiga
+            with self.m.trava:
+                cv["rota"], cv["nome"] = [], ""
+                self.m.cave.reiniciar()
         self._ligar_modulo("cavebot", False)
         self.m.cave._antes = None
         cv["gravando"] = True
@@ -670,12 +676,70 @@ class Janela:
             self.m.cave._marca = None
             self.m.registro.anotar(f"Parei de gravar ({len(cv['rota'])} pontos)")
             self._salvar_depois()
+            if cv["rota"] and not cv.get("nome"):
+                self._cave_dar_nome()
             if self._aba.get("cavebot", 0) == 0:
                 self._mostrar("cavebot")
             if cavebot.conferir(cv["rota"]):
                 self._cave_conferir(quieto=True, seguir=False)
         self._ligar_modulo("cavebot", False)
         win.bip(700, 90)
+
+    @staticmethod
+    def _nomes_de_rota():
+        return {n.lower() for n in cavebot.rotas_salvas()}
+
+    def _cave_dar_nome(self):
+        """Terminou de gravar uma rota nova: salva com o nome digitado, ou pergunta. Nunca por cima de outra."""
+        cv = self.m.cfg["cavebot"]
+        n = self._digitado.get(self.m.personagem, "").strip()
+        while not n or n.lower() in self._nomes_de_rota():
+            texto = f"Já existe uma rota '{n}'. Escolha outro nome:" if n else \
+                f"Gravei {len(cv['rota'])} pontos. Que nome quer dar para esta rota?"
+            n = self._perguntar(texto, [("Salvar", "ok"), ("Agora não", None)], campo=n)
+            if n is None:
+                return
+            n = n.strip()
+        try:
+            cavebot.salvar_rota(n, self.m.rota_limpa())
+        except OSError as e:
+            messagebox.showwarning("Rookbot", f"Não consegui salvar a rota: {e}", parent=self.root)
+            return
+        cv["nome"] = n
+        self._digitado.pop(self.m.personagem, None)
+        self._salvar_depois()
+        self.m.registro.anotar(f"Rota nova salva: '{n}' ({len(cv['rota'])} pontos)")
+
+    def _perguntar(self, texto, botoes, campo=None):
+        """Perguntinha no estilo do bot. Devolve o valor do botão (ou o texto digitado, se tiver campo)."""
+        top = tk.Toplevel(self.root, bg=PEDRA)
+        top.title("Rookbot")
+        top.transient(self.root)
+        top.resizable(False, False)
+        top.attributes("-topmost", True)
+        resp = [None]
+        tk.Label(top, text=texto, bg=PEDRA, fg=TEXTO, font=F, wraplength=estilo.px(330), justify="left").pack(
+            padx=14, pady=(12, 8), anchor="w")
+        v = tk.StringVar(value=campo or "")
+
+        def fechar(valor):
+            resp[0] = v.get() if campo is not None and valor is not None else valor
+            top.destroy()
+        if campo is not None:
+            e = tk.Entry(top, textvariable=v, bg=LISTA, fg=TEXTO, insertbackground=TEXTO, font=F, relief="flat", bd=4)
+            e.pack(fill="x", padx=14, pady=(0, 8))
+            e.focus_set()
+            e.bind("<Return>", lambda ev: fechar(botoes[0][1]))
+        bts = tk.Frame(top, bg=PEDRA)
+        bts.pack(padx=14, pady=(0, 12), anchor="e")
+        for nome, valor in botoes:
+            botao(bts, nome, lambda valor=valor: fechar(valor)).pack(side="left", padx=2)
+        top.bind("<Escape>", lambda ev: fechar(None))
+        top.update_idletasks()
+        top.geometry(f"+{self.root.winfo_rootx() + 40}+{self.root.winfo_rooty() + 120}")
+        top.grab_set()
+        self.root.wait_window(top)
+        return resp[0]
 
     def _cave_conferir(self, quieto=False, seguir=True):
         """Mostra os problemas da rota e conserta as subidas/descidas que faltam. True = pode seguir."""
@@ -723,8 +787,22 @@ class Janela:
         rotulo(lin, "Rota:").pack(side="left")
         bts = tk.Frame(lin, bg=PEDRA)
         bts.pack(side="right")
-        nome = ttk.Combobox(lin, width=6, style="T.TCombobox", font=F, values=cavebot.rotas_salvas())
-        nome.set(cv.get("nome", ""))
+        v_nome = tk.StringVar(value=self._digitado.get(self.m.personagem) or cv.get("nome", ""))
+        nome = ttk.Combobox(lin, width=6, style="T.TCombobox", font=F, values=cavebot.rotas_salvas(),
+                            textvariable=v_nome)
+        nome._v = v_nome
+        dono_nome = self.m.personagem
+
+        def digitou():  # não perde o nome quando a tela é refeita (ex.: ao parar de gravar)
+            if v_nome.get().strip() and v_nome.get().strip() != cv.get("nome", ""):
+                self._digitado[dono_nome] = v_nome.get()
+            else:
+                self._digitado.pop(dono_nome, None)
+        v_nome.trace_add("write", lambda *a: digitou())
+
+        def por_nome(n):
+            v_nome.set(n)
+            self._digitado.pop(dono_nome, None)
         nome.pack(side="left", padx=4, fill="x", expand=True)
 
         bar2 = tk.Frame(f, bg=PEDRA)
@@ -853,17 +931,23 @@ class Janela:
             if not cv["rota"]:
                 messagebox.showinfo("Rookbot", "A rota está vazia.", parent=self.root)
                 return
-            if n != cv.get("nome") and n in cavebot.rotas_salvas() and not messagebox.askyesno(
+            if n.lower() != cv.get("nome", "").lower() and n.lower() in self._nomes_de_rota() and not messagebox.askyesno(
                     "Rookbot", f"Já existe uma rota '{n}'. Trocar por esta?", parent=self.root):
                 return
             cv["nome"] = n
             cavebot.salvar_rota(n, self.m.rota_limpa())
+            por_nome(n)
             nome["values"] = cavebot.rotas_salvas()
             self._salvar_depois()
             messagebox.showinfo("Rookbot", f"Rota '{n}' salva ({len(cv['rota'])} pontos).", parent=self.root)
 
         def carregar(ev=None):
             n = nome.get().strip()
+            if cv["gravando"]:
+                por_nome(cv.get("nome", ""))
+                messagebox.showinfo("Rookbot", "Você está gravando. Clique em Parar antes de abrir outra rota.",
+                                    parent=self.root)
+                return
             if n not in cavebot.rotas_salvas():
                 messagebox.showinfo("Rookbot", "Escolha uma rota salva na lista.", parent=self.root)
                 return
@@ -876,6 +960,7 @@ class Janela:
             with self.m.trava:
                 cv["rota"], cv["nome"], cv["gravando"] = rota, n, False
                 self.m.cave.reiniciar()
+            por_nome(n)
             mexeu()
 
         def limpar():
@@ -885,8 +970,9 @@ class Janela:
                 return
             self._cave_guardar()
             with self.m.trava:
-                cv["rota"] = []
+                cv["rota"], cv["nome"] = [], ""  # lista vazia = rota nova: não pode herdar o nome da antiga
                 self.m.cave.reiniciar()
+            por_nome("")
             mexeu()
 
         def apagar():
@@ -917,11 +1003,12 @@ class Janela:
                     mexeu()
                 return
             while self._passado:
-                dono, rota = self._passado.pop()
+                dono, rota, antigo = self._passado.pop()
                 if dono is self.m:
                     with self.m.trava:
-                        cv["rota"] = rota
+                        cv["rota"], cv["nome"] = rota, antigo
                         self.m.cave.reiniciar()
+                    por_nome(antigo)
                     mexeu()
                     return
             win.bip(500, 60)

@@ -28,6 +28,7 @@ LIMITE = 300.0             # diferença média aceita com cores exatas (dá ~0)
 LIMITE_TOLERANTE = 1500.0  # print com perda dá ~950
 MIN_PIXELS = 120
 MARGEM = 64
+LUGAR_NOVO = "esta parte ainda não está no mapa do bot"
 MIN_PERTO = 24             # andar pequeno (torre): basta isso, se for perto de onde já estava
 
 # Cores do minimapa do Tibia: amarelo = escada, buraco, bueiro, ponto de corda. Estas aqui não dá para pisar.
@@ -42,6 +43,12 @@ def pasta_compartilhada():
     """Mapa explorado de TODOS os personagens/clientes juntos (o que um explorou, todos reconhecem)."""
     from . import config
     return os.path.join(config.PASTA, "mapa_explorado")
+
+
+def pasta_provisoria():
+    """Andares que o bot deduziu pela escada/buraco (ainda não vieram do jogo). Só valem onde não há mapa de verdade."""
+    from . import config
+    return os.path.join(config.PASTA, "mapa_provisorio")
 
 
 def juntar_no_compartilhado(pasta_cliente, vistos):
@@ -96,6 +103,9 @@ class Mapa:
         self._cheia_ok = True
         self._novos = {}         # (x do arquivo, y do arquivo, z) -> 256x256x3 aprendido da tela
         self._t_salvo = time.monotonic()
+        self._prov = set()       # pedaços (x do arquivo, y do arquivo, z) que nasceram de um andar deduzido
+        self._ok = None          # (pos, hora) da última vez que se achou
+        self.dica = None         # função que diz "sobe"/"desce"/None (o CaveBot sabe o que você apertou)
         self._extra = {}         # z -> (ref float, ref², explorado 1 canal, explorado 3 canais)
 
     def _prep(self, z):
@@ -108,8 +118,9 @@ class Mapa:
     def _aprender(self, modelo, masc, z, wx, wy):
         """Copia o minimapa da tela para o mapa (a área nova fica conhecida na hora, sem esperar o
         jogo salvar). Só com cores exatas e quando a posição bateu muito bem."""
-        ax, ay, ref = self.andares[z]
         h, w = masc.shape
+        self._garantir(z, wx, wy, wx + w, wy + h)
+        ax, ay, ref = self.andares[z]
         novo = masc & ~(ref[max(0, wy - ay):, max(0, wx - ax):][:h, :w].any(axis=2)
                         if 0 <= wy - ay and 0 <= wx - ax and wy - ay + h <= ref.shape[0]
                         and wx - ax + w <= ref.shape[1] else np.zeros_like(masc))
@@ -128,10 +139,82 @@ class Mapa:
             if 0 <= ry < ref.shape[0] and 0 <= rx < ref.shape[1]:
                 ref[ry, rx] = modelo[y, x]
                 mudou_ref = True
+        pedacos = {(gx // 256 * 256, gy // 256 * 256, z) for gx in (wx, wx + w - 1) for gy in (wy, wy + h - 1)}
+        if pedacos & self._prov:  # vizinho de um andar deduzido: também é dedução
+            self._prov |= pedacos
         if mudou_ref:
             self._extra.pop(z, None)
         if time.monotonic() - self._t_salvo > 30:
             self.salvar_aprendido()
+
+    def _garantir(self, z, x0, y0, x1, y1):
+        """Aumenta o mapa do andar para caber este pedaço (ou cria o andar)."""
+        if z not in self.andares:
+            self.andares[z] = (x0 - MARGEM, y0 - MARGEM,
+                               np.zeros((y1 - y0 + 2 * MARGEM, x1 - x0 + 2 * MARGEM, 3), np.uint8))
+            self._extra.pop(z, None)
+            return
+        ax, ay, ref = self.andares[z]
+        h, w = ref.shape[:2]
+        e, c, d, b = (v + MARGEM if v > 0 else 0 for v in (ax - x0, ay - y0, x1 - ax - w, y1 - ay - h))
+        if e or c or d or b:
+            self.andares[z] = (ax - e, ay - c, np.pad(ref, ((c, b), (e, d), (0, 0))))
+            self._extra.pop(z, None)
+
+    def _ancorar(self, modelo, masc, tx, ty):
+        """Acabou de mudar para um andar que o mapa não conhece: a marca amarela da escada/buraco fica no MESMO
+        quadrado nos dois andares, então dá para saber onde está. Devolve (x, y, z) ou None."""
+        if not self._ok or time.monotonic() - self._ok[1] > 6 or masc.sum() < 60:
+            return None
+        x, y, z = self._ok[0]
+        ys, xs = np.nonzero((modelo == AMARELO).all(axis=2))
+        novos = [(int(a), int(b)) for a, b in zip(xs, ys) if max(abs(a - tx), abs(b - ty)) <= 6]
+        opcoes = {}
+        for vx, vy in self.amarelos(x, y, z, 6):
+            for nx, ny in novos:
+                p = (vx + tx - nx, vy + ty - ny)
+                custo = max(abs(vx - x), abs(vy - y)) + max(abs(nx - tx), abs(ny - ty))
+                opcoes[p] = min(custo, opcoes.get(p, 99))
+        # duas marcas lado a lado (escada larga): vale o encaixe em que mais marcas coincidem
+        bate = {p: sum(self.cor(p[0] + nx - tx, p[1] + ny - ty, z) == AMARELO for nx, ny in novos) for p in opcoes}
+        ordem = sorted(opcoes, key=lambda p: (-bate[p], opcoes[p]))
+        if not ordem or len(ordem) > 1 and bate[ordem[0]] == bate[ordem[1]] and \
+                opcoes[ordem[1]] - opcoes[ordem[0]] <= 1:
+            return None  # sem marca, ou dois encaixes prováveis: melhor não chutar
+        px, py = ordem[0]
+        h, w = masc.shape
+        livres, certos = [], []
+        for dz in (0, 1, -1):
+            z2 = z + dz
+            if not 0 <= z2 <= 15:
+                continue
+            sabe = iguais = 0
+            if z2 in self.andares:
+                self._garantir(z2, px - tx, py - ty, px - tx + w, py - ty + h)
+                ax, ay, ref = self.andares[z2]
+                q = ref[py - ty - ay:py - ty - ay + h, px - tx - ax:px - tx - ax + w]
+                os_dois = masc & q.any(axis=2)
+                sabe = int(os_dois.sum())
+                iguais = int((os_dois & (q == modelo).all(axis=2)).sum())
+            if sabe >= 40 and iguais >= 0.92 * sabe:
+                certos.append((iguais, z2))
+            elif dz and (sabe < 30 or iguais >= 0.85 * sabe):
+                livres.append(z2)
+        if certos:
+            return px, py, max(certos)[1]
+        if len(livres) == 2:  # não conhece nem o de cima nem o de baixo
+            dica = self.dica() if self.dica else None
+            if dica is None:
+                terra = (modelo == (153, 51, 0)).all(axis=2).sum() > 0.08 * masc.sum()
+                dica = "sobe" if z < 7 else "desce" if terra or z > 7 else None
+            livres = [z - 1] if dica == "sobe" else [z + 1] if dica == "desce" else []
+        if len(livres) != 1:
+            return None
+        z2 = livres[0]
+        self._prov |= {(gx // 256 * 256, gy // 256 * 256, z2)
+                       for gx in (px - tx, px - tx + w - 1) for gy in (py - ty, py - ty + h - 1)}
+        self._aprender(modelo, masc, z2, px - tx, py - ty)
+        return px, py, z2
 
     def salvar_aprendido(self):
         """Grava o que aprendeu da tela no mapa compartilhado (rookbot_dados/mapa_explorado)."""
@@ -139,12 +222,12 @@ class Mapa:
         self._t_salvo = time.monotonic()
         if not self._novos:
             return
-        destino = pasta_compartilhada()
         novos, self._novos = self._novos, {}
         try:
             with _TRAVA:
-                os.makedirs(destino, exist_ok=True)
                 for (x, y, z), tile in novos.items():
+                    destino = pasta_provisoria() if (x, y, z) in self._prov else pasta_compartilhada()
+                    os.makedirs(destino, exist_ok=True)
                     alvo = os.path.join(destino, f"Minimap_Color_{x}_{y}_{z}.png")
                     junto = tile
                     if os.path.exists(alvo):
@@ -193,10 +276,10 @@ class Mapa:
                 pedacos.setdefault(z, []).append((x, y, _ler_png(f), 0))
         if self.pasta:
             juntar_no_compartilhado(self.pasta, self._vistos)
-        pastas = [pasta_compartilhada()]
+        pastas = [pasta_provisoria(), pasta_compartilhada()]
         if self.pasta:
             pastas.append(os.path.join(self.pasta, "minimap"))  # o do próprio cliente por cima (mais novo)
-        for i, pasta in enumerate(pastas, 1):
+        for i, pasta in enumerate(pastas, -1):
             for f in glob.glob(os.path.join(pasta, "Minimap_Color_*.png")):
                 m = _NOME.search(f)
                 if m:
@@ -205,6 +288,7 @@ class Mapa:
                         pedacos.setdefault(z, []).append((x, y, _ler_png(f), i))
                     except OSError:
                         pass
+        self._conferir_provisorio(pedacos)
         andares = {}
         for z, lista in pedacos.items():
             # margem em volta: na beirada do mapa o minimapa da tela passa do que está salvo
@@ -221,6 +305,25 @@ class Mapa:
             andares[z] = (x0, y0, img)
         self.andares = andares
         self._extra = {}
+
+    def _conferir_provisorio(self, pedacos):
+        """Chegou o mapa de verdade de um andar que o bot tinha deduzido: se não combina, joga a dedução fora."""
+        for z, lista in pedacos.items():
+            for p in [p for p in lista if p[3] == -1]:
+                chave = (p[0], p[1], z)
+                self._prov.add(chave)
+                for q in lista:
+                    if q[3] < 0 or q[:2] != p[:2] or q[2].shape != p[2].shape:
+                        continue
+                    os_dois = p[2].any(axis=2) & q[2].any(axis=2)
+                    if os_dois.sum() >= 80 and (p[2] == q[2]).all(axis=2)[os_dois].mean() < 0.85:
+                        lista.remove(p)
+                        self._prov.discard(chave)
+                        try:
+                            os.remove(os.path.join(pasta_provisoria(), "Minimap_Color_%d_%d_%d.png" % chave))
+                        except OSError:
+                            pass
+                        break
 
     # -------------------------------------------------------------- leitura ---
     @staticmethod
@@ -266,14 +369,18 @@ class Mapa:
             return None, "minimapa fora da tela"
         s, py, px = self._zoom(mini)
         agora = time.monotonic()
-        self._cheia_ok = agora - self._t_cheia >= 2.0
+        recente = self._ok is not None and agora - self._ok[1] < 1.5
+        self._cheia_ok = recente or agora - self._t_cheia >= 2.0  # acabou de se perder (mudou de andar): procura já
         if self._cheia_ok:
             self._t_cheia = agora
         r = (None, "não reconheci o minimapa")
         cores_exatas = (mini % 51 == 0).all(axis=2).mean() > 0.5
         if s > 1 or cores_exatas:
             r = self._localizar(mini, regiao, ultimo, s, py, px, exato=True)
-        if r[0] is None and s == 1 and self._modo:  # o jeito tolerante que deu certo da última vez
+        if r[0] is not None:
+            self._ok = (r[0], agora)
+            return r
+        if s == 1 and self._modo:  # o jeito tolerante que deu certo da última vez
             r = self._localizar(mini, regiao, ultimo, *self._modo, exato=False)
         if r[0] is None and s == 1 and time.monotonic() - self._lento < 5:
             return r  # a busca tolerante é lenta: no máximo a cada 5 s
@@ -349,8 +456,20 @@ class Mapa:
                 procurar(z, False)
                 if melhor and melhor[0] < bom:
                     break
-        if melhor is None or melhor[0] > (LIMITE if exato else LIMITE_TOLERANTE):
-            return None, "não reconheci o minimapa"
+        ruim = melhor is None or melhor[0] > (LIMITE if exato else LIMITE_TOLERANTE)
+        if exato and not ruim and self._ok and time.monotonic() - self._ok[1] <= 6:
+            bx, by, _ = self.andares[melhor[1]]
+            salto = max(abs(bx + melhor[2] + tx - self._ok[0][0]), abs(by + melhor[3] + ty - self._ok[0][1]))
+            # há pouco estava longe dali: só acredita se bater quase tudo (parecido de outra caverna não serve)
+            ruim = salto > 40 and (melhor[0] >= 8 or melhor[4] < 0.9)
+        if exato and self._cheia_ok and self._ok and ruim:
+            pos = self._ancorar(modelo, masc, tx, ty)
+            if pos:
+                self.zoom = s
+                return pos, {"zoom": s, "fase": (py, px), "cruz": (x0 + cruz[0], y0 + cruz[1]), "regiao": regiao,
+                             "nota": 0.0, "deduzido": True}
+        if ruim:
+            return None, LUGAR_NOVO if exato and not poucos else "não reconheci o minimapa"
         nota, z, lx, ly, conh = melhor
         ax, ay, _ = self.andares[z]
         pos = (ax + lx + tx, ay + ly + ty, z)

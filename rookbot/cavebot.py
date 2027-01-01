@@ -16,6 +16,7 @@ import re
 import time
 
 from . import config, win
+from .mapa import LUGAR_NOVO
 
 TIPOS = {"walk": "Caminho", "step": "Escada / Buraco", "use": "Escada de mão", "rope": "Corda", "tera": "Exani tera"}
 ORDEM_ANDAR = ["step", "use", "rope", "tera"]
@@ -168,6 +169,15 @@ class CaveBot:
             self._mana.append((agora, mana))
         self._mana = [m for m in self._mana if agora - m[0] < 3.0]
 
+    def dica_andar(self):
+        """Para o mapa: corda, exani tera e escada de mão sobem."""
+        agora = time.monotonic()
+        if self._marca and agora - self._marca[1] < 60 and self._marca[0] in ("rope", "tera"):
+            return "sobe"
+        if agora - self._ultima_corda < 6 or agora - self._ultima_tera < 6 or self._gastou_tera():
+            return "sobe"
+        return None
+
     def _gastou_tera(self):
         if len(self._mana) < 2:
             return False
@@ -205,8 +215,13 @@ class CaveBot:
                 self._perdido = time.monotonic()
             if self._volta is not None:
                 return None  # o aviso de "voltando ao waypoint" fica na tela
-            self.aviso = (f"Não sei onde você está ({info}). Deixe o minimapa aberto; se não resolver, "
-                          f"marque o Minimap em Ajustes → Posições.")
+            if info == LUGAR_NOVO:
+                self.aviso = ("Não sei onde você está: esta parte da caverna ainda não está no mapa. Volte até onde "
+                              "a posição aparece e entre andando, com o bot aberto, ou saia e entre com o personagem "
+                              "(o jogo costuma salvar o mapa quando você sai).")
+            else:
+                self.aviso = (f"Não sei onde você está ({info}). Deixe o minimapa aberto; se não resolver, "
+                              f"marque o Minimap em Ajustes → Posições.")
             return None
         if self.aviso.startswith("Não sei onde"):
             self.aviso = ""

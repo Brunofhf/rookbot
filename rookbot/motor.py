@@ -52,6 +52,7 @@ class Motor:
         self._teimoso = None          # (quem, menor vida, desde quando): monstro que não perde vida
         self._desisti = None          # (nome, vida, até quando): o CaveBot segue sem ele
         self.cave = cavebot.CaveBot(self)
+        self.mapa.dica = self.cave.dica_andar
         self.novidades_cave = False   # rota mudou (gravando)
         self._ocupado = False         # tem monstro para matar
         self._lugar_food = None       # onde está o "Food" da janela Skills
@@ -427,7 +428,8 @@ class Motor:
             cfg["spells"]["mana_max"] = lida[1]
             self.salvar()
         self._conferir_usos(img)
-        self.status = {"vida": vida, "mana": mana, "battle": len(battle), "mana_pts": mana_pts,
+        # a posição antiga fica até a nova sair: a janela lê isto no meio da volta (mostrava "posição: ?")
+        self.status = {"pos": self.status.get("pos"), "vida": vida, "mana": mana, "battle": len(battle), "mana_pts": mana_pts,
                        "msg": "ALARME: responda o !check" if self.alarme else
                               ("Bot ligado" if self.ligado else "Bot desligado")}
         lig = cfg["ligado"]

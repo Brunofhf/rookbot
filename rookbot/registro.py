@@ -105,7 +105,7 @@ def pacote(motores):
     os.makedirs(config.PASTA, exist_ok=True)
     with zipfile.ZipFile(destino, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("versao.txt", VERSAO)
-        for sub in ("registro", "rotas", "mapa_explorado"):
+        for sub in ("registro", "rotas", "mapa_explorado", "mapa_provisorio"):
             p = os.path.join(config.PASTA, sub)
             if os.path.isdir(p):
                 for f in sorted(os.listdir(p)):

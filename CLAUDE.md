@@ -163,7 +163,7 @@ Actions (Releases) e peça o resultado.
   1 sqm ao sul da escada → aqui (1,0)), depois os 8 vizinhos (pisar em d logo na 3ª tentativa, caso tenha
   sido gravado errado); corda só é tentada se tiver tecla/rope na barra (ou se o waypoint for de corda).
 
-- v0.13.0 (1/1/2027, ramo `claude/magical-ritchie-rd5fsw`; usuário pediu para **não pôr no principal ainda**):
+- v0.13.0 (1/1/2027, publicada no mesmo dia com o ok do usuário):
   **CaveBot refeito**: tipos walk/step/use/rope/**tera** (rotas antigas continuam valendo). Corda, tera e escada para
   cima: você aparece 1 sqm ao sul do lugar (`para - (0,1)`); buraco: aparece embaixo. O amarelo do minimapa
   (255,255,0) marca esses lugares e é usado para achar o quadrado certo. Gravando, os botões Escada/Corda/Tera valem
@@ -179,6 +179,16 @@ Actions (Releases) e peça o resultado.
   **Janela** em português: luz no menu liga/desliga, abas, CaveBot com Gravar/Seguir/Parar, mapa da rota, Desfazer.
   Valores guardados na config continuam em inglês ("Nearest", "Keep distance"...): a tela só traduz.
   **Não testado no jogo**: arrastar corpo/flecha com o jogo atrás, setas com o jogo atrás, exani tera, tecla Equip.
+
+- v0.13.1 (1/1/2027, prints do Pondox gravando "orc wolf" nos andares 10 a 12, caverna nova): gravação e buraco 11→12
+  funcionaram no jogo. (1) "posição: ?" era só a janela lendo `status` no meio da volta. (2) O nome da rota voltava para
+  "larva": "Limpar tudo" guardava o nome antigo e parar de gravar redesenhava o campo; agora o nome digitado fica em
+  `_digitado`, rota nova nasce sem nome e é salva ao parar (`_cave_dar_nome`, nunca por cima de outra); abrir rota
+  gravando é recusado; rodinha do mouse não troca mais a escolha. (3) **Andar desconhecido**: `Mapa._ancorar` usa a marca
+  amarela (mesmo x,y nos dois andares) para se achar; o deduzido vai para `rookbot_dados/mapa_provisorio` (só vale onde
+  não há mapa do jogo; some se o do jogo não combinar). Com dúvida, não chuta. Limite: andares iguais empilhados
+  (torre) podem confundir se um deles ainda não estiver no mapa. Abrir o bot já dentro de lugar desconhecido continua
+  sem posição (`LUGAR_NOVO`): voltar até lugar conhecido ou relogar (o cliente parece salvar o mapa ao sair).
 
 ## Testes e publicação
 - `testes/`: `falso.py` (rookbot.win de mentira), `mundo.py` (mini Tibia), `test_*.py`, `fumaca_janela.py`.

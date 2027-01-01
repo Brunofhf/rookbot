@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        parte: [cavebot, distancia, motor, completo]
+        parte: [cavebot, distancia, motor, andar_novo, completo]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

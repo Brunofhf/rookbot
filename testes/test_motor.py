@@ -71,6 +71,27 @@ class PararParaMatar(Base):
         self.assertEqual(vistos, [True, False])
 
 
+class PosicaoNaJanela(Base):
+    def test_nao_some_no_meio_da_volta(self):
+        """A janela lê o status enquanto o bot ainda está procurando a posição (a 0.13.0 mostrava "posição: ?")."""
+        m = self.m
+        m.hwnd = 1
+        m.cfg["cavebot"]["gravando"] = True
+        vistas = []
+
+        def procurar(img):
+            vistas.append(m.status.get("pos"))
+            return 5, 5, 7
+        m.cave.atualizar_posicao = procurar
+        falso.win.capturar = lambda h: np.zeros((1009, 1920, 3), np.uint8)
+        try:
+            m._passo()
+            m._passo()
+        finally:
+            falso.win.capturar = lambda h: None
+        self.assertEqual(vistas, [None, (5, 5, 7)])
+
+
 class Config(Base):
     def test_config_antiga_continua_valendo(self):
         import json
